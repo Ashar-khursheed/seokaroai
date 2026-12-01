@@ -69,7 +69,8 @@ export async function savePost(_: FormState, fd: FormData): Promise<FormState> {
   if (!title || content.trim().length < 50) return { error: "A post needs a title and at least a paragraph of content." };
   const slug = slugify(String(fd.get("slug") ?? "") || title);
   const status = fd.get("status") === "published" ? "published" : "draft";
-  const publishedAtRaw = String(fd.get("publishedAt") ?? "");
+  const publishedAtRaw = String(fd.get("publishedAt") ?? ""); // ISO 8601 in UTC, see PostEditor
+  if (publishedAtRaw && Number.isNaN(new Date(publishedAtRaw).getTime())) return { error: "The publish date is not valid." };
   const values = {
     title, slug, content,
     excerpt: String(fd.get("excerpt") ?? "").trim().slice(0, 400),
@@ -102,7 +103,7 @@ export async function savePost(_: FormState, fd: FormData): Promise<FormState> {
   }
   revalidatePath("/blog");
   revalidatePath(`/blog/${slug}`);
-  return { ok: true, message: status === "published" ? "Published." : "Draft saved." };
+  return { ok: true, message: status !== "published" ? "Draft saved." : publishedAtRaw && new Date(publishedAtRaw) > new Date() ? "Scheduled." : "Published." };
 }
 
 export async function deletePost(fd: FormData) {

@@ -12,17 +12,28 @@ export function SubmitButton({ children, className = "btn btn-primary", pendingT
   return <button className={className} disabled={pending} aria-busy={pending}>{pending ? pendingText : children}</button>;
 }
 
-/** Form bound to a server action that returns FormState; shows the error or success message. */
-export function ActionForm({ action, children, className = "space-y-4", resetOnOk = false }: {
-  action: (prev: FormState, fd: FormData) => Promise<FormState>; children: React.ReactNode; className?: string; resetOnOk?: boolean;
+/**
+ * Form bound to a server action that returns FormState; shows the error or success message.
+ * React resets uncontrolled fields after every action; `keepValues` blocks that so edits stay on screen.
+ */
+export function ActionForm({ action, children, className = "space-y-4", resetOnOk = false, keepValues = false }: {
+  action: (prev: FormState, fd: FormData) => Promise<FormState>; children: React.ReactNode; className?: string; resetOnOk?: boolean; keepValues?: boolean;
 }) {
   const [state, formAction] = useActionState(action, {});
   const ref = useRef<HTMLFormElement>(null);
   useEffect(() => { if (state.ok && resetOnOk) ref.current?.reset(); }, [state, resetOnOk]);
+  useEffect(() => {
+    const form = ref.current;
+    if (!form || !keepValues) return;
+    // Native listener: React mutes its own onReset while it resets the form.
+    const stop = (e: Event) => e.preventDefault();
+    form.addEventListener("reset", stop);
+    return () => form.removeEventListener("reset", stop);
+  }, [keepValues]);
   return (
     <form ref={ref} action={formAction} className={className}>
-      {state.error && <div role="alert" className="break-words rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800 dark:border-rose-900 dark:bg-rose-950 dark:text-rose-200">{state.error}</div>}
-      {state.ok && state.message && <div role="status" className="break-words rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200">{state.message}</div>}
+      {state.error && <div role="alert" className="col-span-full break-words rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800 dark:border-rose-900 dark:bg-rose-950 dark:text-rose-200">{state.error}</div>}
+      {state.ok && state.message && <div role="status" className="col-span-full break-words rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200">{state.message}</div>}
       {children}
     </form>
   );

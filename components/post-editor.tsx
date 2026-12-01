@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { renderMarkdown } from "@/lib/markdown";
 import { ActionForm, SubmitButton, type FormState } from "@/components/client";
 import type { Post } from "@/lib/db/schema";
@@ -40,6 +40,12 @@ function seoChecks(f: { title: string; metaTitle: string; metaDescription: strin
   return checks;
 }
 
+const toLocalInput = (ms: number) => new Date(ms - new Date(ms).getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+const localInputToIso = (v: string) => {
+  const d = new Date(v);
+  return v && !Number.isNaN(d.getTime()) ? d.toISOString() : "";
+};
+
 export function PostEditor({ post, action }: { post?: Post | null; action: (s: FormState, fd: FormData) => Promise<FormState> }) {
   const [f, setF] = useState({
     title: post?.title ?? "", slug: post?.slug ?? "", excerpt: post?.excerpt ?? "", content: post?.content ?? "",
@@ -49,10 +55,14 @@ export function PostEditor({ post, action }: { post?: Post | null; action: (s: F
   const checks = useMemo(() => seoChecks(f), [f]);
   const score = Math.round((checks.filter((c) => c.ok).length / checks.length) * 100);
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setF((s) => ({ ...s, [k]: e.target.value }));
-  const local = (d: Date | null | undefined) => (d ? new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16) : "");
+  // The picker shows the browser's local time; the server gets UTC, so its own timezone does not matter.
+  // Filled after mount because the server cannot know the browser's timezone.
+  const [publishLocal, setPublishLocal] = useState("");
+  const savedTime = post?.publishedAt?.getTime() ?? null;
+  useEffect(() => { setPublishLocal(savedTime == null ? "" : toLocalInput(savedTime)); }, [savedTime]);
 
   return (
-    <ActionForm action={action} className="grid grid-cols-1 gap-6 xl:grid-cols-[1fr_340px]">
+    <ActionForm action={action} className="grid grid-cols-1 gap-6 xl:grid-cols-[1fr_340px]" keepValues>
       <div className="min-w-0 space-y-4">
         <input type="hidden" name="id" value={post?.id ?? ""} />
         <input name="title" value={f.title} onChange={set("title")} required placeholder="Post title (H1)" className="input !text-lg sm:!text-xl !font-bold" />
@@ -72,7 +82,8 @@ export function PostEditor({ post, action }: { post?: Post | null; action: (s: F
         <div className="panel space-y-3 p-4">
           <div className="text-sm font-bold">Publish</div>
           <select name="status" defaultValue={post?.status ?? "draft"} className="input"><option value="draft">Draft</option><option value="published">Published</option></select>
-          <label className="block text-xs"><span className="muted">Publish date (future = scheduled)</span><input type="datetime-local" name="publishedAt" defaultValue={local(post?.publishedAt)} className="input mt-1" /></label>
+          <label className="block text-xs"><span className="muted">Publish date, your local time (future = scheduled)</span><input type="datetime-local" value={publishLocal} onChange={(e) => setPublishLocal(e.target.value)} className="input mt-1" /></label>
+          <input type="hidden" name="publishedAt" value={localInputToIso(publishLocal)} />
           <SubmitButton className="btn btn-primary w-full justify-center" pendingText="Saving…">Save</SubmitButton>
         </div>
         <div className="panel space-y-3 p-4">
