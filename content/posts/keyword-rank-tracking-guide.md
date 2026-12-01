@@ -10,6 +10,8 @@ tags: Rank tracking, Keywords
 
 Keyword rank tracking tells you where your pages appear in Google for the searches that matter to your business. Done well, it is an early-warning system. Done badly, it is a daily number that causes anxiety and no action.
 
+This guide covers what to track and how to respond. If you still need to set it up, start with [how to track keyword rankings](/blog/how-to-track-keyword-rankings), which walks through four methods step by step.
+
 ## Which keywords should you track?
 
 Track keywords that connect to revenue, not vanity terms:
