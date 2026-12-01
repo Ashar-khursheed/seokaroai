@@ -1,5 +1,5 @@
 import {
-  Activity, ArrowRight, ArrowUpRight, BarChart3, Bell, Bot, BrainCircuit, Building2, ChartColumn, Check, CircleAlert, CircleCheck, Clock,
+  Activity, ArrowRight, ArrowUpRight, BarChart3, Bell, BookOpen, Bot, BrainCircuit, Building2, ChartColumn, Check, CircleAlert, CircleCheck, Clock,
   Code2, CreditCard, Download, ExternalLink, FileChartColumn, FileText, Flame, Folder, FolderGit2, Gauge, GitBranch, GitPullRequest, Globe,
   Inbox, KeyRound, Layers, LayoutDashboard, Lightbulb, Link2, ListChecks, Lock, LogOut, Mail, Map, Menu, Network, Newspaper, Plug, Plus, Printer,
   RefreshCw, Rocket, ScanSearch, SearchCheck, Server, Settings, Shield, ShieldCheck, ShoppingBag, SlidersHorizontal, Sparkles, Swords, Target,
@@ -7,7 +7,7 @@ import {
 } from "lucide-react";
 
 export const ICONS: Record<string, LucideIcon> = {
-  Activity, ArrowRight, ArrowUpRight, BarChart3, Bell, Bot, BrainCircuit, Building2, ChartColumn, Check, CircleAlert, CircleCheck, Clock,
+  Activity, ArrowRight, ArrowUpRight, BarChart3, Bell, BookOpen, Bot, BrainCircuit, Building2, ChartColumn, Check, CircleAlert, CircleCheck, Clock,
   Code2, CreditCard, Download, ExternalLink, FileChartColumn, FileText, Flame, Folder, FolderGit2, Gauge, GitBranch, GitPullRequest, Globe,
   Inbox, KeyRound, Layers, LayoutDashboard, Lightbulb, Link2, ListChecks, Lock, LogOut, Mail, Map, Menu, Network, Newspaper, Plug, Plus, Printer,
   RefreshCw, Rocket, ScanSearch, SearchCheck, Server, Settings, Shield, ShieldCheck, ShoppingBag, SlidersHorizontal, Sparkles, Swords, Target,

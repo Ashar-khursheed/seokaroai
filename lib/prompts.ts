@@ -125,6 +125,16 @@ seo-visual must save screenshots under screenshots/<page-key>/ (home, one catego
 product/post) for desktop, tablet and mobile.
 Also write findings/images.md yourself (or with the seo-images skill) from the parsed images.
 
+### Official Google Generative AI Search & Agentic Guidance (apply in seo-geo, seo-content, seo-agentic)
+- Google AI Overviews and AI Mode are rooted in core Search ranking, RAG (retrieval-augmented generation), and query fan-out.
+- Evaluate **non-commodity, first-hand, people-first content** (unique POV, real proof/data, supporting images/video) rather than generic summaries. Warn against creating scaled fan-out spam pages for every query variation (violates scaled content abuse policy).
+- **Mythbusting accuracy (never give snake-oil AEO/GEO advice):**
+  - \`llms.txt\` is strictly optional for third-party AI tools — Google Search ignores it; NEVER deduct major points or treat missing \`llms.txt\` as a Critical/High Google Search issue.
+  - Do NOT recommend artificial "content chunking", writing exclusively for bots, or seeking inauthentic third-party mentions.
+  - Note that structured data helps Rich Results and entity clarity, though no special schema is required solely for AI Overviews.
+- Check **Agentic Web / Browser Agent UX**: clear DOM structure, semantic landmarks (\`<main>\`, \`<nav>\`, \`<article>\`), accessible labels/accessibility tree for browser agents, and good page experience.
+- For e-commerce/local sites, check Merchant Center feed / Google Business Profile alignment; recommend monitoring visibility via Search Console's Generative AI performance report.
+
 ## Step 3: competitor gap analysis (findings/competitors.md) — MOST IMPORTANT
 - Build 10-20 money keywords for this business (head, category, product/service, local modifiers).
 - For each: search, record who ranks (top results), classify intent and page type, and whether the

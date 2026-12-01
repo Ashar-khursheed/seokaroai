@@ -20,6 +20,7 @@ export async function llmsTxt(full: boolean): Promise<string> {
     `- [Technical Site Audit Tool](${u("/site-audit-tool")}): Crawlability, Core Web Vitals, Auto Internal Linking, and GitHub PR SEO Gatekeeper.`,
     ...FEATURES.map((f) => `- [${f.name}](${u(`/features/${f.slug}`)}): ${f.metaDescription}`),
     `- [Case Studies & Proof](${u("/case-studies")}): Transparent audit-to-fix walkthroughs with exact diffs.`,
+    `- [Google AI Search Optimization Guide](${u("/guides/google-ai-search-optimization")}): Official best practices for Google AI Overviews, AI Mode, RAG, query fan-out, and Agentic Web UX.`,
     `- [Integrations Security & Rollback](${u("/security")}): AES-256-GCM encryption, scoped tokens, PR-only GitHub branches, and 1-click undo.`,
     `- [Video Tutorials](${u("/tutorials")}): Short interactive walkthroughs of every SEOKaroAI feature.`,
     `- [Pricing](${u("/pricing")}): ${["free", ...PAID_PLANS].map((c) => `${PLANS[c as keyof typeof PLANS].name} $${PLANS[c as keyof typeof PLANS].priceMonthly}/month`).join(", ")}.`,

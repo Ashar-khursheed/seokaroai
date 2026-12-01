@@ -19,6 +19,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: u("/seo-audit-tool"), lastModified: now },
     { url: u("/site-audit-tool"), lastModified: now },
     { url: u("/case-studies"), lastModified: now },
+    { url: u("/guides/google-ai-search-optimization"), lastModified: now },
     { url: u("/security"), lastModified: now },
     { url: u("/pricing"), lastModified: now },
     { url: u("/tutorials"), lastModified: now },

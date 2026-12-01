@@ -212,11 +212,18 @@ function buildAnswer(msg: string, historyLen: number): BotAnswer {
         : `**AI Search Optimization (GEO)** prepares your pages to be quoted by **Google AI Overviews, ChatGPT, and Perplexity**—auditing AI crawler access, \`llms.txt\`, structured JSON-LD schema, and extractable answer blocks.`,
       cards: [
         {
+          badge: "Official Guide",
+          title: "Google AI Search Optimization Guide",
+          description: "RAG, query fan-out, non-commodity content, Agentic UX & AEO/GEO mythbusting.",
+          href: "/guides/google-ai-search-optimization",
+          cta: "Read Full Guide",
+        },
+        {
           badge: "AI Overviews & LLMs",
           title: "AI Search Optimization (GEO)",
-          description: "Audit AI crawler access, llms.txt, and entity citability across your site.",
+          description: "Audit crawlability, non-commodity E-E-A-T content, and agent-friendly UX.",
           href: "/features/ai-search-optimization",
-          cta: "Explore GEO",
+          cta: "Explore Feature",
         },
         {
           badge: "Real Proof",
