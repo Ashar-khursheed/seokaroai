@@ -24,7 +24,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: u("/pricing"), lastModified: now },
     { url: u("/tutorials"), lastModified: now },
     { url: u("/features"), lastModified: now },
-    ...FEATURES.map((f) => ({ url: u(`/features/${f.slug}`), lastModified: now })),
+    ...FEATURES.filter((f) => f.slug !== "website-seo-checker").map((f) => ({ url: u(`/features/${f.slug}`), lastModified: now })),
     ...COMPARE_PAGES.map((c) => ({ url: u(`/compare/${c.slug}`), lastModified: now })),
     ...INTEGRATION_PAGES.map((i) => ({ url: u(`/integrations/${i.slug}`), lastModified: now })),
     { url: u("/blog"), lastModified: newest ?? now },

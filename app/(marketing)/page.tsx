@@ -65,6 +65,19 @@ export default function Home() {
             description: "SEOKaroAI (seokaroai.com) is an AI SEO platform offering multi-agent website audits, daily Google rank tracking, Keyword Battle competitor analysis, and automated SEO fixes for WordPress, Shopify, and GitHub.",
             logo: { "@type": "ImageObject", url: `${config.appUrl}/brand/app-icon-512.png`, width: 512, height: 512 },
             email: config.supportEmail,
+            contactPoint: {
+              "@type": "ContactPoint",
+              email: config.supportEmail,
+              contactType: "customer support",
+              availableLanguage: ["English"],
+            },
+            knowsAbout: [
+              "Technical SEO Audits",
+              "Google AI Overviews and AI Mode Optimization",
+              "Core Web Vitals",
+              "WordPress, Shopify and GitHub SEO Automation",
+              "Agentic Web Accessibility",
+            ],
           },
           {
             "@context": "https://schema.org",
@@ -74,6 +87,11 @@ export default function Home() {
             alternateName: ["SEO Karo AI", "seokaroai"],
             url: config.appUrl,
             publisher: { "@id": `${config.appUrl}/#organization` },
+            potentialAction: {
+              "@type": "SearchAction",
+              target: `${config.appUrl}/website-seo-checker?url={search_term_string}`,
+              "query-input": "required name=search_term_string",
+            },
           },
           appStructured,
           breadcrumb,
@@ -81,8 +99,8 @@ export default function Home() {
         ]}
       />
 
-      {/* ===================== HERO (Mint-to-Lavender Flagship Mesh) ===================== */}
-      <section className="hero-mesh relative overflow-hidden border-b border-black/[0.06] pb-16 pt-12 sm:pb-24 sm:pt-16 lg:pt-20">
+      {/* ===================== HERO ===================== */}
+      <section aria-label="Hero and instant SEO checker" className="hero-mesh relative overflow-hidden border-b border-black/[0.06] pb-16 pt-12 sm:pb-24 sm:pt-16 lg:pt-20">
         <div className="mx-auto max-w-6xl px-4 sm:px-6">
           <div className="mx-auto max-w-3xl text-center">
             <Link
@@ -423,37 +441,40 @@ export default function Home() {
         </div>
       </section>
 
-      {/* ===================== AI VISIBILITY / GEO SPECTRUM SPOTLIGHT ===================== */}
-      <section className="spectrum-band mt-20 py-16 text-white sm:mt-28 sm:py-24">
+      {/* ===================== AI VISIBILITY / GOOGLE AI MODE SPOTLIGHT ===================== */}
+      <section aria-label="Google AI Overviews, AI Mode and Agentic Web readiness" className="spectrum-band mt-20 py-16 text-white sm:mt-28 sm:py-24">
         <div className="mx-auto max-w-6xl px-4 sm:px-6">
           <div className="mx-auto max-w-2xl text-center">
             <span className="inline-flex h-11 w-11 items-center justify-center rounded-2xl border border-white/15 bg-white/10 text-emerald-300 backdrop-blur">
               <Icon name="Sparkles" size={20} />
             </span>
-            <h2 className="mt-4 text-3xl font-bold tracking-[-0.03em] sm:text-5xl">AI VISIBILITY &amp; GEO</h2>
+            <h2 className="mt-4 text-3xl font-bold tracking-[-0.03em] sm:text-5xl">BUILT FOR GOOGLE AI MODE &amp; AGENTIC WEB</h2>
             <p className="mt-3 text-[15.5px] text-slate-300 sm:text-[17px]">
-              Make sure Google AI Overviews, ChatGPT, and Perplexity can crawl, trust, and cite your brand.
+              No snake-oil GEO hacks. We audit the real signals Google’s RAG &amp; query fan-out systems reward—non-commodity expertise, crawlable HTML, Core Web Vitals, and browser-agent accessibility.
             </p>
-            <div className="mt-6">
+            <div className="mt-6 flex flex-wrap justify-center gap-3">
               <Link href="/features/ai-search-optimization" className="btn btn-brand !rounded-full px-6">
                 Check AI Search Readiness <Icon name="ArrowRight" size={15} />
+              </Link>
+              <Link href="/guides/google-ai-search-optimization" className="btn !rounded-full border-white/20 bg-white/10 px-6 text-white hover:bg-white/20">
+                Read Official Best-Practices Guide
               </Link>
             </div>
           </div>
 
           <div className="card-3d mx-auto mt-10 max-w-3xl rounded-2xl bg-white p-5 text-slate-900 sm:p-7">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-              <span className="text-sm font-bold">AI Crawler &amp; Entity Citability Check</span>
-              <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-emerald-700">All 5 AI Bots Allowed</span>
+              <span className="text-sm font-bold">Generative AI Search &amp; Agentic Readiness Audit</span>
+              <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-emerald-700">Aligned with Google Search Central</span>
             </div>
             <div className="space-y-3 text-xs sm:text-[13px]">
               {[
-                ["GPTBot & OAI-SearchBot (ChatGPT)", 96, "bg-emerald-500"],
-                ["ClaudeBot & Claude-SearchBot", 94, "bg-brand-500"],
-                ["PerplexityBot & Google-Extended", 92, "bg-sky-500"],
-                ["llms.txt + Organization JSON-LD", 90, "bg-slate-800"],
+                ["Crawlability, JS Rendering & Core Web Vitals", 96, "bg-emerald-500"],
+                ["Non-Commodity First-Hand Content & Query Fan-Out", 94, "bg-brand-500"],
+                ["Semantic HTML & Browser Agent Accessibility Tree", 92, "bg-sky-500"],
+                ["Structured Data (Rich Results) & Merchant/GBP Clarity", 90, "bg-slate-800"],
               ].map(([name, val, barBg]) => (
-                <div key={String(name)} className="grid grid-cols-[160px_1fr_42px] items-center gap-3 sm:grid-cols-[240px_1fr_48px]">
+                <div key={String(name)} className="grid grid-cols-[170px_1fr_42px] items-center gap-3 sm:grid-cols-[310px_1fr_48px]">
                   <span className="truncate font-semibold text-slate-700">{name}</span>
                   <div className="h-2.5 overflow-hidden rounded-full bg-slate-100">
                     <div className={`h-full rounded-full ${barBg}`} style={{ width: `${val}%` }} />
@@ -461,6 +482,15 @@ export default function Home() {
                   <span className="text-right font-bold tabular-nums text-slate-900">{val}%</span>
                 </div>
               ))}
+            </div>
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4 text-xs">
+              <span className="muted">Explore our core SEO hubs:</span>
+              <div className="flex flex-wrap gap-3 font-semibold text-brand-600">
+                <Link href="/seo-audit-tool" className="hover:underline">AI SEO Audit Tool</Link>
+                <Link href="/site-audit-tool" className="hover:underline">Site Audit Tool</Link>
+                <Link href="/case-studies" className="hover:underline">Audit → Fix Proof</Link>
+                <Link href="/security" className="hover:underline">Security &amp; Rollback</Link>
+              </div>
             </div>
           </div>
         </div>

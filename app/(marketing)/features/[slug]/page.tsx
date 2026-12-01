@@ -18,10 +18,11 @@ export function generateStaticParams() {
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const f = featureBySlug((await params).slug);
   if (!f) return {};
+  const canonicalPath = f.slug === "website-seo-checker" ? "/website-seo-checker" : `/features/${f.slug}`;
   return {
     title: f.metaTitle,
     description: f.metaDescription,
-    alternates: { canonical: `/features/${f.slug}`, languages: { en: `/features/${f.slug}`, "x-default": `/features/${f.slug}` } },
+    alternates: { canonical: canonicalPath, languages: { en: canonicalPath, "x-default": canonicalPath } },
     openGraph: { title: f.metaTitle, description: f.metaDescription, images: [`${config.appUrl}/opengraph-image`] },
     twitter: { card: "summary_large_image", title: f.metaTitle, description: f.metaDescription, images: [`${config.appUrl}/opengraph-image`] },
   };
