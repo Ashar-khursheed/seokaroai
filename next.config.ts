@@ -16,6 +16,16 @@ const nextConfig: NextConfig = {
   outputFileTracingExcludes: { "*": ["./data/**/*"] },
   // Next 16's tracer misses files its own server requires at startup (e.g. lib/metadata/get-metadata-route).
   outputFileTracingIncludes: { "*": ["./node_modules/next/dist/lib/**/*", "./node_modules/next/dist/server/**/*", "./node_modules/next/dist/shared/**/*"] },
+  async redirects() {
+    return [
+      {
+        source: "/:path*",
+        has: [{ type: "host", value: "www.seokaroai.com" }],
+        destination: "https://seokaroai.com/:path*",
+        permanent: true,
+      },
+    ];
+  },
 };
 
 export default nextConfig;
