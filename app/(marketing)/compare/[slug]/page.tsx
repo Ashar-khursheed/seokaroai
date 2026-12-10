@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { config } from "@/lib/config";
-import { COMPARE_PAGES, compareBySlug } from "@/lib/content/compare";
+import { COMPARE_PAGES, compareBySlug, compareLabel } from "@/lib/content/compare";
 import { CtaBand, FaqList, JsonLd } from "@/components/marketing";
 import { Icon } from "@/components/icons";
 
@@ -38,7 +38,7 @@ export default async function ComparePage({ params }: { params: Promise<{ slug: 
             itemListElement: [
               { "@type": "ListItem", position: 1, name: "Home", item: `${config.appUrl}/` },
               { "@type": "ListItem", position: 2, name: "Compare", item: `${config.appUrl}/compare/${p.slug}` },
-              { "@type": "ListItem", position: 3, name: `SEOKaroAI vs ${p.competitorName}` },
+              { "@type": "ListItem", position: 3, name: compareLabel(p) },
             ],
           },
           {
@@ -59,7 +59,7 @@ export default async function ComparePage({ params }: { params: Promise<{ slug: 
           <span>/</span>
           <Link href="/pricing" className="hover:text-[var(--ink)]">Pricing</Link>
           <span>/</span>
-          <span className="text-[var(--ink)]">SEOKaroAI vs {p.competitorName}</span>
+          <span className="text-[var(--ink)]">{compareLabel(p)}</span>
         </nav>
 
         <header className="mt-6 max-w-3xl">
@@ -135,7 +135,7 @@ export default async function ComparePage({ params }: { params: Promise<{ slug: 
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
             {others.map((o) => (
               <Link key={o.slug} href={`/compare/${o.slug}`} className="panel card-hover p-4">
-                <div className="font-semibold">SEOKaroAI vs {o.competitorName}</div>
+                <div className="font-semibold">{compareLabel(o)}</div>
                 <div className="muted mt-1 text-xs">{o.metaDescription}</div>
               </Link>
             ))}

@@ -1,6 +1,6 @@
 import { config } from "@/lib/config";
 import { FEATURES, HOME_FAQS } from "@/lib/content/features";
-import { COMPARE_PAGES } from "@/lib/content/compare";
+import { COMPARE_PAGES, compareLabel } from "@/lib/content/compare";
 import { INTEGRATION_PAGES } from "@/lib/content/integrations-pages";
 import { PLANS, PAID_PLANS } from "@/lib/plans";
 import { publishedPosts } from "@/lib/blog";
@@ -27,7 +27,7 @@ export async function llmsTxt(full: boolean): Promise<string> {
     "",
     "## Integrations & Comparisons",
     ...INTEGRATION_PAGES.map((i) => `- [${i.name} Auto-Fix](${u(`/integrations/${i.slug}`)}): ${i.metaDescription}`),
-    ...COMPARE_PAGES.map((c) => `- [SEOKaroAI vs ${c.competitorName}](${u(`/compare/${c.slug}`)}): ${c.metaDescription}`),
+    ...COMPARE_PAGES.map((c) => `- [${compareLabel(c)}](${u(`/compare/${c.slug}`)}): ${c.metaDescription}`),
     "",
     "## Blog",
     ...posts.map((p) => `- [${p.title}](${u(`/blog/${p.slug}`)}): ${p.excerpt}`),

@@ -37,7 +37,7 @@ const COMPARE_ROWS = [
   { capability: "1-click Auto-Fix to WordPress, Shopify & GitHub", seokaroai: "Yes — with before/after diff & rollback", legacy: "Audit-only (exports CSVs)" },
   { capability: "GitHub PR SEO Gatekeeper on every pull request", seokaroai: "Included ($0 AI cost)", legacy: "Not available" },
   { capability: "Branded Agency PDF & HTML client reports", seokaroai: "Included", legacy: "Enterprise tier only" },
-  { capability: "Starting paid price", seokaroai: "$29 / month", legacy: "$129 – $139 / month" },
+  { capability: "Starting paid price", seokaroai: "$39 / month", legacy: "$129 – $139 / month" },
 ];
 
 const FAQS = [
