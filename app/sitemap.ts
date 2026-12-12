@@ -4,6 +4,7 @@ import { FEATURES } from "@/lib/content/features";
 import { COMPARE_PAGES } from "@/lib/content/compare";
 import { INTEGRATION_PAGES } from "@/lib/content/integrations-pages";
 import { LEGAL } from "@/lib/content/legal";
+import { MARKET_PAGES } from "@/lib/content/markets";
 import { publishedPosts } from "@/lib/blog";
 
 export const dynamic = "force-dynamic";
@@ -22,6 +23,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: u("/guides/google-ai-search-optimization"), lastModified: now },
     { url: u("/security"), lastModified: now },
     { url: u("/pricing"), lastModified: now },
+    ...MARKET_PAGES.map((m) => ({ url: u(`/${m.slug}`), lastModified: now })),
     { url: u("/tutorials"), lastModified: now },
     { url: u("/features"), lastModified: now },
     ...FEATURES.filter((f) => f.slug !== "website-seo-checker").map((f) => ({ url: u(`/features/${f.slug}`), lastModified: now })),

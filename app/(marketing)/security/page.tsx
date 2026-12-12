@@ -4,7 +4,7 @@ import { config } from "@/lib/config";
 import { CtaBand, FaqList, JsonLd, SectionHead } from "@/components/marketing";
 import { Icon } from "@/components/icons";
 
-const TITLE = "Integrations Security, Scopes & Rollback Architecture | SEOKaroAI";
+const TITLE = "Integrations Security, Scopes & Rollback";
 const DESC =
   "How SEOKaroAI protects your WordPress, Shopify, and GitHub credentials: AES-256-GCM encryption at rest, minimal scopes, PR-only GitHub branches, 1-click CMS rollback, and full audit logs.";
 

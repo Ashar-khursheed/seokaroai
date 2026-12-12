@@ -7,7 +7,7 @@ import { Icon } from "@/components/icons";
 import { config } from "@/lib/config";
 
 export const metadata: Metadata = {
-  title: "AI SEO Audit & Tools | SEOKaroAI",
+  title: "AI SEO Audit & Tools",
   description: "Explore SEOKaroAI's AI SEO tools: audits, auto-fix, rank tracking and competitor analysis. Try a free audit today.",
   alternates: { canonical: "/features" },
   openGraph: { images: [`${config.appUrl}/opengraph-image`] },

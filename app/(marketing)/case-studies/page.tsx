@@ -4,7 +4,7 @@ import { config } from "@/lib/config";
 import { CtaBand, JsonLd, SectionHead } from "@/components/marketing";
 import { Icon } from "@/components/icons";
 
-const TITLE = "SEO Audit → Fix → Result Walkthroughs & Proof | SEOKaroAI";
+const TITLE = "SEO Audit to Fix Walkthroughs & Proof";
 const DESC =
   "Transparent audit-to-fix walkthroughs showing how SEOKaroAI identifies technical SEO, Core Web Vitals, schema, and internal-linking gaps—and ships verified fixes with diff proof.";
 

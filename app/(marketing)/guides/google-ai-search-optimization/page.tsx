@@ -4,7 +4,7 @@ import { config } from "@/lib/config";
 import { CtaBand, FaqList, JsonLd, SectionHead } from "@/components/marketing";
 import { Icon } from "@/components/icons";
 
-const TITLE = "Optimizing Your Website for Generative AI Features on Google Search (AI Overviews & AI Mode) | SEOKaroAI";
+const TITLE = "Optimizing for Google AI Overviews & AI Mode: Guide";
 const DESC =
   "Practical, no-hype guide to succeeding in Google AI Overviews and AI Mode: RAG, query fan-out, non-commodity content, technical structure, Agentic Web UX, Search Console GenAI reports, and AEO/GEO mythbusting.";
 

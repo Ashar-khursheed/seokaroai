@@ -4,7 +4,7 @@ import { config } from "@/lib/config";
 import { CtaBand, FaqList, JsonLd, SectionHead } from "@/components/marketing";
 import { Icon } from "@/components/icons";
 
-const TITLE = "AI SEO Audit Tool — Technical, Content, Core Web Vitals & Auto-Fix | SEOKaroAI";
+const TITLE = "AI SEO Audit Tool: Technical, Content & Auto-Fix";
 const DESC =
   "Run a comprehensive AI SEO audit across 8 ranking categories—technical SEO, Core Web Vitals, E-E-A-T content, schema, images, competitors, and AI Overviews—then ship verified fixes automatically.";
 

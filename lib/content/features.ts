@@ -24,7 +24,7 @@ export const FEATURES: Feature[] = [
     name: "AI Auto-Fix",
     icon: "WandSparkles",
     focusKeyword: "automatic seo fixes",
-    metaTitle: "AI Auto-Fix for WordPress & Shopify | SEOKaroAI",
+    metaTitle: "AI Auto-Fix for WordPress & Shopify",
     metaDescription: "Connect WordPress, Shopify or a GitHub repository and let AI fix titles, meta descriptions, alt text, canonicals, sitemaps and schema. You review every change first.",
     h1: "Fix SEO issues where they live, not in a spreadsheet",
     intro: "An audit is only useful once the fixes ship. Connect your WordPress site, Shopify store or GitHub repository and SEOKaroAI turns findings into real changes: you see each one side by side, apply what you approve, and undo anything with one click.",

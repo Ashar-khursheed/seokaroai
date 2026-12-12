@@ -4,7 +4,7 @@ import { config } from "@/lib/config";
 import { CtaBand, FaqList, JsonLd, SectionHead } from "@/components/marketing";
 import { Icon } from "@/components/icons";
 
-const TITLE = "Technical Site Audit Tool — Crawlability, CWV, Internal Links & PR Guard | SEOKaroAI";
+const TITLE = "Technical Site Audit Tool: Crawl, CWV & Links";
 const DESC =
   "Find and fix technical SEO bottlenecks across your entire website: broken canonicals, Core Web Vitals, missing schema, orphan pages, and PR regressions—before they cost you organic traffic.";
 
