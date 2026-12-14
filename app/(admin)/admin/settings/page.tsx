@@ -37,10 +37,10 @@ export default async function AdminSettings() {
             <label className="block"><span className="mb-1.5 block text-[13px] font-medium">Claude model</span>
               <select name="claudeModel" defaultValue={ai.claudeModel} className="input">{CLAUDE_MODELS.map((m) => <option key={m}>{m}</option>)}</select></label>
             <label className="block"><span className="mb-1.5 block text-[13px] font-medium">OpenAI model · data collection</span>
-              <input name="openaiModel" defaultValue={ai.openaiModel} className="input" placeholder="gpt-5-mini" />
-              <span className="muted mt-1 block text-[12px]">Runs the checks, crawls and searches, where most tokens go. gpt-5-mini is about 5× cheaper than gpt-5.</span></label>
+              <input name="openaiModel" defaultValue={ai.openaiModel} className="input" placeholder="gpt-6.1-terra" />
+              <span className="muted mt-1 block text-[12px]">Runs the checks, crawls and searches, where most tokens go, so use a cheaper model here.</span></label>
             <label className="block sm:col-start-2"><span className="mb-1.5 block text-[13px] font-medium">OpenAI model · strategy and report</span>
-              <input name="openaiStrategyModel" defaultValue={ai.openaiStrategyModel ?? ""} className="input" placeholder="gpt-5 (empty = use one model)" />
+              <input name="openaiStrategyModel" defaultValue={ai.openaiStrategyModel ?? ""} className="input" placeholder="gpt-6.2-sol (empty = use one model)" />
               <span className="muted mt-1 block text-[12px]">Reads the collected findings in a fresh conversation and writes the competitor gaps, plans and reports for deep audits and keyword battles.</span></label>
           </div>
           <div>

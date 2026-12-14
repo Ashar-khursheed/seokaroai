@@ -19,9 +19,27 @@ export function defaults(): AiSettings {
   return {
     provider: process.env.AI_PROVIDER === "openai" ? "openai" : "claude",
     claudeModel: process.env.SEO_MODEL || "claude-sonnet-5-5",
-    openaiModel: process.env.OPENAI_MODEL || "gpt-5-mini",
-    openaiStrategyModel: process.env.OPENAI_STRATEGY_MODEL ?? "gpt-5",
+    openaiModel: process.env.OPENAI_MODEL || "gpt-6.1-terra",
+    openaiStrategyModel: process.env.OPENAI_STRATEGY_MODEL ?? "gpt-6.2-sol",
   };
+}
+
+/**
+ * OpenAI models that have been shut down, mapped to the replacement OpenAI lists on its deprecations
+ * page. A saved setting or env value naming one of these would fail every run, so it is swapped on read.
+ */
+const RETIRED_OPENAI: Record<string, string> = {
+  "gpt-5": "gpt-6.2-sol", "gpt-5-2025-08-07": "gpt-6.2-sol",
+  "gpt-5-mini": "gpt-6.1-terra", "gpt-5-mini-2025-08-07": "gpt-6.1-terra",
+  "gpt-5-nano": "gpt-6-luna", "gpt-5-nano-2025-08-07": "gpt-6-luna",
+};
+
+function replaceRetired(s: AiSettings): AiSettings {
+  const swap = (m?: string) => (m ? RETIRED_OPENAI[m.trim()] ?? m : m);
+  const openaiModel = swap(s.openaiModel)!;
+  // A custom price was set for the old model; it would under-meter the replacement.
+  const openaiPrice = openaiModel === s.openaiModel ? s.openaiPrice : null;
+  return { ...s, openaiModel, openaiStrategyModel: swap(s.openaiStrategyModel), openaiPrice };
 }
 
 export async function providerReady(p: Provider): Promise<boolean> {
@@ -33,9 +51,9 @@ export async function providerReady(p: Provider): Promise<boolean> {
 export async function getAiSettings(): Promise<AiSettings> {
   try {
     const [row] = await db().select().from(schema.appKv).where(eq(schema.appKv.k, "ai")).limit(1);
-    return { ...defaults(), ...parseJson<Partial<AiSettings>>(row?.v, {}) };
+    return replaceRetired({ ...defaults(), ...parseJson<Partial<AiSettings>>(row?.v, {}) });
   } catch {
-    return defaults();
+    return replaceRetired(defaults());
   }
 }
 

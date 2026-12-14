@@ -368,6 +368,8 @@ export async function agentExec(runId: string, dir: string, prompt: string, clau
       fs.writeFileSync(path.join(dir, "prompt-phase1.md"), phases.collect);
       const a = await step(ai.openaiModel, phases.collect, cap * 0.45, 60, PHASE1_WRAP);
       if (abort.signal.aborted) return { cost: a.costUsd, turns: a.turns, error: "Cancelled" };
+      // Phase 1 failed before producing anything (bad model, key, quota): stop here and report that error.
+      if (a.error && a.usage.input === 0) return { cost: a.costUsd, turns: a.turns, error: a.error };
       emit(runId, { kind: "info", text: `Phase 2 · ${strategyModel} writes the competitor analysis, strategy and reports` });
       fs.writeFileSync(path.join(dir, "prompt-phase2.md"), phases.strategy);
       const b = await step(strategyModel, phases.strategy, Math.max(0.3, cap - a.costUsd), 80);

@@ -28,7 +28,7 @@ async function fetchStrategy(url: string, strategy: "mobile" | "desktop", key: s
       `?url=${encodeURIComponent(url)}&strategy=${strategy}` +
       `&category=performance&category=seo&category=accessibility&category=best-practices` +
       `&key=${encodeURIComponent(key)}`;
-    const res = await fetch(endpoint, { signal: AbortSignal.timeout(55_000) });
+    const res = await fetch(endpoint, { signal: AbortSignal.timeout(90_000) });
     const data = await res.json().catch(() => null);
     if (!res.ok) {
       return {

@@ -6,13 +6,13 @@
 export interface Price { input: number; cachedInput: number; output: number }
 
 export const OPENAI_PRICES: Record<string, Price> = {
-  "gpt-5": { input: 1.25, cachedInput: 0.125, output: 10 },
-  "gpt-5-mini": { input: 0.25, cachedInput: 0.025, output: 2 },
-  "gpt-5-nano": { input: 0.05, cachedInput: 0.005, output: 0.4 },
+  // Standard tier, from developers.openai.com/api/docs/pricing (checked 14 Dec 2026).
+  "gpt-6.2-sol": { input: 2, cachedInput: 0.1, output: 10 },
+  "gpt-6.1-terra": { input: 1, cachedInput: 0.05, output: 5 },
 };
 
 export function priceFor(model: string, override?: Partial<Price> | null): Price {
-  const base = OPENAI_PRICES[model] ?? Object.entries(OPENAI_PRICES).find(([k]) => model.startsWith(k))?.[1] ?? OPENAI_PRICES["gpt-5"];
+  const base = OPENAI_PRICES[model] ?? Object.entries(OPENAI_PRICES).find(([k]) => model.startsWith(k))?.[1] ?? OPENAI_PRICES["gpt-6.2-sol"];
   return { ...base, ...Object.fromEntries(Object.entries(override ?? {}).filter(([, v]) => typeof v === "number" && v > 0)) } as Price;
 }
 
