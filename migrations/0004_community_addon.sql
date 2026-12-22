@@ -1,6 +1,6 @@
 -- Paid Add-ons (sold separately from core plans) and Reddit/Quora Outreach tracker.
 
-CREATE TABLE user_addons (
+CREATE TABLE IF NOT EXISTS user_addons (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   user_id BIGINT UNSIGNED NOT NULL,
   addon_code VARCHAR(40) NOT NULL,
@@ -13,7 +13,7 @@ CREATE TABLE user_addons (
   CONSTRAINT fk_user_addons_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE outreach_items (
+CREATE TABLE IF NOT EXISTS outreach_items (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   user_id BIGINT UNSIGNED NOT NULL,
   project_id BIGINT UNSIGNED NOT NULL,

@@ -1,6 +1,6 @@
 -- Google Search Console: connected Google accounts, one property per website, daily totals and cached reports.
 
-CREATE TABLE google_accounts (
+CREATE TABLE IF NOT EXISTS google_accounts (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   user_id BIGINT UNSIGNED NOT NULL,
   email VARCHAR(255) NOT NULL,
@@ -12,7 +12,7 @@ CREATE TABLE google_accounts (
   CONSTRAINT fk_google_accounts_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE gsc_links (
+CREATE TABLE IF NOT EXISTS gsc_links (
   project_id BIGINT UNSIGNED NOT NULL PRIMARY KEY,
   account_id BIGINT UNSIGNED NOT NULL,
   site_url VARCHAR(500) NOT NULL,
@@ -28,7 +28,7 @@ CREATE TABLE gsc_links (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Kept for good, so history grows past the 16 months Google keeps.
-CREATE TABLE gsc_daily (
+CREATE TABLE IF NOT EXISTS gsc_daily (
   project_id BIGINT UNSIGNED NOT NULL,
   day DATE NOT NULL,
   clicks INT UNSIGNED NOT NULL,
@@ -38,7 +38,7 @@ CREATE TABLE gsc_daily (
   CONSTRAINT fk_gsc_daily_project FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE gsc_reports (
+CREATE TABLE IF NOT EXISTS gsc_reports (
   project_id BIGINT UNSIGNED NOT NULL,
   range_key VARCHAR(60) NOT NULL,
   data MEDIUMTEXT NOT NULL,
