@@ -110,6 +110,16 @@ export async function saveGoogle(_: FormState, fd: FormData): Promise<FormState>
   return done("Saved. Site audits now include PageSpeed scores.");
 }
 
+export async function saveGoogleOauth(_: FormState, fd: FormData): Promise<FormState> {
+  const admin = await requireAdmin();
+  const clientId = s(fd, "clientId", 200), clientSecret = s(fd, "clientSecret", 200);
+  if (clientId && !/\.apps\.googleusercontent\.com$/.test(clientId)) return { error: "The client ID ends with .apps.googleusercontent.com." };
+  await saveIntegrations({ google: { clientId, clientSecret } });
+  await log(admin.id, "save_google_oauth");
+  const g = (await integrations()).google;
+  return g.clientId && g.clientSecret ? done("Saved. Customers can now connect Search Console on their website page.") : done("Saved. Both the client ID and the secret are needed.");
+}
+
 /** Remove one saved value so the .env value (or nothing) applies again. */
 export async function clearValue(target: string, _fd?: FormData) {
   const admin = await requireAdmin();

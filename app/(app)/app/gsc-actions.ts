@@ -1,0 +1,63 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { and, eq } from "drizzle-orm";
+import { db, schema } from "@/lib/db";
+import { rateLimit, requireUser } from "@/lib/auth";
+import { ownedProject } from "@/lib/queries";
+import { inspectIndex, listSites, matchSites, type IndexStatus } from "@/lib/gsc/google";
+import { gscLink, linkProject, startSync, unlinkProject } from "@/lib/gsc/sync";
+
+/** The website, only for its owner: an admin viewing it must not use the customer's Google access. */
+async function mine(fd: FormData) {
+  const user = await requireUser();
+  const p = await ownedProject(user, Number(fd.get("projectId")));
+  if (!p || p.userId !== user.id) redirect("/app");
+  return { user, p };
+}
+
+const fail = (id: number, m: string): never => redirect(`/app/projects/${id}?tab=search&error=${encodeURIComponent(m)}`);
+
+export async function linkSite(fd: FormData) {
+  const { user, p } = await mine(fd);
+  const [accountId, siteUrl] = String(fd.get("site") ?? "").split("|", 2);
+  const [acc] = await db().select().from(schema.googleAccounts).where(and(eq(schema.googleAccounts.id, Number(accountId) || 0), eq(schema.googleAccounts.userId, user.id))).limit(1);
+  let problem = acc ? "" : "Choose a property.";
+  if (acc) {
+    try {
+      if (!matchSites(await listSites(acc.id), p.domain).includes(siteUrl)) problem = "That property does not cover this website.";
+    } catch (e) { problem = (e as Error).message; }
+  }
+  if (problem) fail(p.id, problem);
+  await linkProject(p.id, acc.id, siteUrl);
+  startSync(p.id);
+  redirect(`/app/projects/${p.id}?tab=search`);
+}
+
+export async function syncGsc(fd: FormData) {
+  const { user, p } = await mine(fd);
+  if (!rateLimit(`gsc-sync:${user.id}`, 10, 600)) fail(p.id, "Please wait a few minutes before syncing again.");
+  startSync(p.id);
+  await new Promise((r) => setTimeout(r, 300)); // let the status change to "syncing" before the page redraws
+  revalidatePath(`/app/projects/${p.id}`);
+}
+
+export async function disconnectGsc(fd: FormData) {
+  const { p } = await mine(fd);
+  await unlinkProject(p.id);
+  redirect(`/app/projects/${p.id}?tab=search`);
+}
+
+export interface InspectState { error?: string; url?: string; result?: IndexStatus }
+
+export async function inspectUrl(_: InspectState, fd: FormData): Promise<InspectState> {
+  const { user, p } = await mine(fd);
+  const link = await gscLink(p.id);
+  if (!link) return { error: "Connect Search Console first." };
+  let url: string;
+  try { url = new URL(String(fd.get("url") ?? "").trim().slice(0, 1000), p.url).toString(); } catch { return { error: "Enter a page address." }; }
+  if (!rateLimit(`gsc-inspect:${user.id}`, 20, 600)) return { error: "Please wait a few minutes before checking more pages.", url };
+  try { return { url, result: await inspectIndex(link.accountId, link.siteUrl, url) }; }
+  catch (e) { return { error: (e as Error).message, url }; }
+}

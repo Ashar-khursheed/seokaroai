@@ -21,7 +21,8 @@ export interface Integrations {
   dataforseo: { login: string; password: string };
   ai: { anthropicKey: string; openaiKey: string };
   smtp: { host: string; port: number; secure: boolean; user: string; pass: string; from: string };
-  google: { apiKey: string };
+  /** apiKey: PageSpeed. clientId/clientSecret: OAuth client that connects customers' Search Console. */
+  google: { apiKey: string; clientId: string; clientSecret: string };
 }
 
 const e = process.env;
@@ -48,7 +49,7 @@ function fromEnv(): Integrations {
       host: e.SMTP_HOST || "", port: Number(e.SMTP_PORT || 587), secure: e.SMTP_SECURE === "1" || Number(e.SMTP_PORT) === 465,
       user: e.SMTP_USER || "", pass: e.SMTP_PASSWORD || "", from: e.MAIL_FROM || "SEOKaroAI <no-reply@seokaroai.com>",
     },
-    google: { apiKey: e.GOOGLE_API_KEY || "" },
+    google: { apiKey: e.GOOGLE_API_KEY || "", clientId: (e.GOOGLE_CLIENT_ID || "").trim(), clientSecret: (e.GOOGLE_CLIENT_SECRET || "").trim() },
   };
 }
 
@@ -124,4 +125,5 @@ export async function paddleSettings() { return (await integrations()).paddle; }
 export async function dataforseoCreds() { const d = (await integrations()).dataforseo; return d.login && d.password ? d : null; }
 export async function anthropicKey() { return (await integrations()).ai.anthropicKey; }
 export async function openaiKey() { return (await integrations()).ai.openaiKey; }
+export async function googleOauth() { const g = (await integrations()).google; return g.clientId && g.clientSecret ? g : null; }
 export async function googleApiKey() { return (await integrations()).google.apiKey; }

@@ -18,6 +18,7 @@ import { Card, Delta, KIND_ICON, KIND_LABEL, Position, ScoreChart, ScoreRing, Se
 import { addKeywords, deleteKeyword, deleteProject, startDeepAudit, startQuickAudit, updateProject } from "../../actions";
 import { deleteConnector, retestConnector, saveConnector, startFix } from "../../connect-actions";
 import { LocalFolderStart } from "@/components/local-folder";
+import { SearchConsoleTab, SearchSummary } from "@/components/gsc/tab";
 import { AGENTS } from "@/lib/agents-catalog";
 
 const FLOW_LABELS: Record<string, string> = {
@@ -37,7 +38,7 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
   const p = await ownedProject(user, Number((await params).id));
   if (!p) notFound();
   const sp = await searchParams;
-  const tab = ["overview", "rankings", "fix", "reports", "settings"].includes(sp.tab ?? "") ? sp.tab! : "overview";
+  const tab = ["overview", "search", "rankings", "fix", "reports", "settings"].includes(sp.tab ?? "") ? sp.tab! : "overview";
   const plan = effectivePlan(user);
   const [kws, runs, history, conns] = await Promise.all([projectKeywords(p.id), recentRuns({ projectId: p.id, limit: 40 }), scoreHistory(p.id), projectConnectors(p.id)]);
   const latestAudit = runs.find((r) => r.status === "done" && (r.kind === "quick" || r.kind === "deep"));
@@ -56,7 +57,7 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
   const latestSummary = parseJson<{ categories?: { label: string; score: number | null }[]; top_issues?: { severity: string; title: string }[] }>(latestAudit?.summary, {});
   const running = runs.some((r) => r.status === "running" || r.status === "queued");
   const buckets = rankBuckets(kws);
-  const tabs: [string, string, string][] = [["overview", "Overview", "LayoutDashboard"], ["rankings", `Rankings · ${kws.length}`, "TrendingUp"], ["fix", "Connect & Fix", "WandSparkles"], ["reports", `Reports · ${runs.length}`, "FileText"], ["settings", "Settings", "Settings"]];
+  const tabs: [string, string, string][] = [["overview", "Overview", "LayoutDashboard"], ["search", "Search Console", "SearchCheck"], ["rankings", `Rankings · ${kws.length}`, "TrendingUp"], ["fix", "Connect & Fix", "WandSparkles"], ["reports", `Reports · ${runs.length}`, "FileText"], ["settings", "Settings", "Settings"]];
 
   return (
     <div className="space-y-6">
@@ -89,8 +90,11 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
         ))}
       </nav>
 
+      {tab === "search" && <SearchConsoleTab p={p} sp={sp} isOwner={p.userId === user.id} />}
+
       {tab === "overview" && (
         <>
+          <SearchSummary projectId={p.id} />
           <div className="grid gap-4 xl:grid-cols-3">
             <Card title="Score history" className="xl:col-span-2"><ScoreChart points={history} /></Card>
             <Card title="Ranking status" action={<Link href={`/app/projects/${p.id}?tab=rankings`} className="muted text-[12.5px] hover:text-[var(--ink)]">Open</Link>}>

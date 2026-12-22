@@ -4,7 +4,7 @@ import { PADDLE_PERMISSIONS } from "@/lib/billing/paddle";
 import { ActionForm, SubmitButton } from "@/components/client";
 import { Icon } from "@/components/icons";
 import { PageHeader } from "@/components/ui";
-import { clearValue, paddleCatalog, paddleTest, paddleWebhook, saveAiKeys, saveDataforseo, saveGoogle, savePaddle, saveSmtp } from "./actions";
+import { clearValue, paddleCatalog, paddleTest, paddleWebhook, saveAiKeys, saveDataforseo, saveGoogle, saveGoogleOauth, savePaddle, saveSmtp } from "./actions";
 
 export const metadata = { title: "Integrations" };
 
@@ -112,6 +112,23 @@ export default async function IntegrationsPage() {
         help={<>Adds Lighthouse and Core Web Vitals scores to site audits. Google Cloud console → enable PageSpeed Insights API → create an API key.</>}>
         <ActionForm action={saveGoogle} className="flex flex-col gap-3 sm:flex-row sm:items-end">
           <div className="min-w-0 flex-1"><Secret label="API key" name="apiKey" value={i.google.apiKey} source={await src("google", "apiKey")} section="google" placeholder="AIza…" /></div>
+          <SubmitButton className="btn btn-primary w-full sm:w-auto" pendingText="Saving…">Save</SubmitButton>
+        </ActionForm>
+      </Section>
+
+      <Section icon="SearchCheck" title="Google Search Console" status={i.google.clientId && i.google.clientSecret ? "Customers can connect" : "Off: customers cannot connect"} ok={!!(i.google.clientId && i.google.clientSecret)}
+        help={<>Lets each customer connect their own Search Console (read-only) and see clicks, keywords, pages and changes. The data is free from Google; you only need one OAuth client for the whole app.</>}>
+        <ol className="muted mb-6 grid gap-2 text-[13px] sm:grid-cols-2">
+          <Step n={1} done={!!i.google.clientId}>Google Cloud console → APIs &amp; Services → Library → enable <b>Google Search Console API</b>.</Step>
+          <Step n={2} done={!!i.google.clientId}>OAuth consent screen → External → add the scope <b>webmasters.readonly</b>, your logo, and the links to your privacy policy and terms.</Step>
+          <Step n={3} done={!!i.google.clientSecret}>Credentials → Create OAuth client ID → <b>Web application</b> → authorised redirect URI: <code className="break-all">{config.appUrl}/api/google/callback</code></Step>
+          <Step n={4} done={false}><b>Publish</b> the app and submit it for verification. In Testing mode, only test users can connect and their access ends after 7 days.</Step>
+        </ol>
+        <ActionForm action={saveGoogleOauth} className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Secret label="Client ID" name="clientId" value={i.google.clientId} source={await src("google", "clientId")} section="google" placeholder="….apps.googleusercontent.com" reveal />
+            <Secret label="Client secret" name="clientSecret" value={i.google.clientSecret} source={await src("google", "clientSecret")} section="google" placeholder="GOCSPX-…" />
+          </div>
           <SubmitButton className="btn btn-primary w-full sm:w-auto" pendingText="Saving…">Save</SubmitButton>
         </ActionForm>
       </Section>

@@ -8,9 +8,18 @@
  */
 const http = require("node:http");
 const next = require("next");
+const { loadEnvConfig } = require("@next/env");
 
 const port = Number(process.env.PORT) || 3100;
-const app = next({ dev: false, dir: __dirname });
+
+loadEnvConfig(__dirname, false); // APP_URL may live in a .env file, which Next.js itself reads only later.
+
+// After a form action redirects, Next.js fetches the target page from its own origin and forwards the
+// visitor's cookies. Left alone it assumes localhost:3000, which on a shared machine can be another app.
+// Passenger ignores the port, so on a live site the public address is the only one that is surely ours.
+if (/^https:\/\//.test(process.env.APP_URL || "")) process.env.__NEXT_PRIVATE_ORIGIN ??= new URL(process.env.APP_URL).origin;
+
+const app = next({ dev: false, dir: __dirname, hostname: "localhost", port });
 const handle = app.getRequestHandler();
 
 app.prepare().then(() => {

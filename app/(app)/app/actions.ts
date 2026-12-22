@@ -5,6 +5,8 @@ import { revalidatePath } from "next/cache";
 import { and, count, eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { destroyOtherSessions, hashPassword, passwordProblem, rateLimit, requireUser, verifyPassword } from "@/lib/auth";
+import { removeAccount } from "@/lib/gsc/google";
+import { unlinkProject } from "@/lib/gsc/sync";
 import { config, COUNTRIES, LANGUAGES, MODELS } from "@/lib/config";
 import { effectivePlan } from "@/lib/plans";
 import { monthlyUsage, runBlocked } from "@/lib/usage";
@@ -72,7 +74,10 @@ export async function updateProject(_: FormState, fd: FormData): Promise<FormSta
 export async function deleteProject(fd: FormData) {
   const user = await requireUser();
   const p = await ownedProject(user, Number(fd.get("projectId")));
-  if (p && p.userId === user.id) await db().delete(schema.projects).where(eq(schema.projects.id, p.id));
+  if (p && p.userId === user.id) {
+    await unlinkProject(p.id);
+    await db().delete(schema.projects).where(eq(schema.projects.id, p.id));
+  }
   redirect("/app");
 }
 
@@ -213,6 +218,9 @@ export async function deleteAccount(_: FormState, fd: FormData): Promise<FormSta
   if (user.paddleSubscriptionId && ["active", "trialing", "past_due"].includes(user.planStatus)) {
     return { error: "Cancel your subscription on the Billing page first, then delete the account." };
   }
+  // Withdraw Search Console access at Google before the tokens disappear with the account.
+  const google = await db().select({ id: schema.googleAccounts.id }).from(schema.googleAccounts).where(eq(schema.googleAccounts.userId, user.id));
+  for (const a of google) await removeAccount(a.id);
   await db().delete(schema.users).where(eq(schema.users.id, user.id));
   redirect("/?deleted=1");
 }

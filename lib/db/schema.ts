@@ -1,4 +1,4 @@
-import { bigint, customType, datetime, decimal, int, mediumtext, mysqlTable, primaryKey, text, tinyint, varchar, char } from "drizzle-orm/mysql-core";
+import { bigint, customType, date, datetime, decimal, int, mediumtext, mysqlTable, primaryKey, text, tinyint, varchar, char } from "drizzle-orm/mysql-core";
 
 /** Drizzle mapping of migrations/*.sql. Change both together. */
 
@@ -254,6 +254,52 @@ export const outreachItems = mysqlTable("outreach_items", {
   updatedAt: dt("updated_at").notNull(),
 });
 
+export const googleAccounts = mysqlTable("google_accounts", {
+  id: id(),
+  userId: fk("user_id").notNull(),
+  email: varchar("email", { length: 255 }).notNull(),
+  refreshToken: text("refresh_token").notNull(),
+  status: varchar("status", { length: 12 }).notNull().default("ok"),
+  createdAt: dt("created_at").notNull(),
+  updatedAt: dt("updated_at").notNull(),
+});
+
+export const gscLinks = mysqlTable("gsc_links", {
+  projectId: fk("project_id").primaryKey(),
+  accountId: fk("account_id").notNull(),
+  siteUrl: varchar("site_url", { length: 500 }).notNull(),
+  status: varchar("status", { length: 12 }).notNull().default("new"),
+  lastError: text("last_error"),
+  sitemaps: mediumtext("sitemaps"),
+  lastSyncedAt: dt("last_synced_at"),
+  nextSyncAt: dt("next_sync_at"),
+  createdAt: dt("created_at").notNull(),
+});
+
+export const gscDaily = mysqlTable(
+  "gsc_daily",
+  {
+    projectId: fk("project_id").notNull(),
+    day: date("day", { mode: "string" }).notNull(),
+    clicks: int("clicks", { unsigned: true }).notNull(),
+    impressions: int("impressions", { unsigned: true }).notNull(),
+    position: decimal("position", { precision: 6, scale: 2, mode: "number" }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.projectId, t.day] })],
+);
+
+export const gscReports = mysqlTable(
+  "gsc_reports",
+  {
+    projectId: fk("project_id").notNull(),
+    rangeKey: varchar("range_key", { length: 60 }).notNull(),
+    data: mediumtext("data").notNull(),
+    createdAt: dt("created_at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.projectId, t.rangeKey] })],
+);
+
+export type GscLink = typeof gscLinks.$inferSelect;
 export type Connector = typeof connectors.$inferSelect;
 export type FixChange = typeof fixChanges.$inferSelect;
 export type RunFile = typeof runFiles.$inferSelect;
