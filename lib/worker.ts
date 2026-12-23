@@ -1,6 +1,8 @@
 import os from "node:os";
 import { and, asc, eq, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
-import { db, schema } from "@/lib/db";
+import { db, parseJson, schema } from "@/lib/db";
+import { keepAwake } from "@/lib/keep-awake";
+import { nextResume, type Resume } from "@/lib/run-state";
 import { config } from "@/lib/config";
 import { createRun, executeRun, tellOwner } from "@/lib/runs";
 import { logActivity, pruneActivity } from "@/lib/activity";
@@ -14,6 +16,8 @@ import { rankAlertEmail, weeklyDigestEmail, type DigestProject, type RankMove } 
 
 /**
  * Background worker, started once per server process from instrumentation.ts.
+ *  - every 30 s: put runs of a stopped server process back in the queue; they go on where they were
+ *  - every 60 s while runs are active: a request to ourselves, so the host does not stop this process
  *  - every 5 s: claim queued runs (atomic UPDATE) within the concurrency limits and execute them
  *  - every 2 min: automations (scheduled audits, rank checks + alerts, daily Search Console sync, Monday digest)
  * Set WORKER_ENABLED=0 on extra web instances so only one process runs automations.
@@ -31,19 +35,24 @@ export function startWorker() {
   console.log(`[worker] started ${WORKER_ID}`);
   void recoverStale().then(() => {
     setInterval(() => void claimLoop().catch((e) => console.error("[worker] claim", e)), 5000);
+    setInterval(() => void recoverStale().catch((e) => console.error("[worker] recover", e)), 30_000);
+    setInterval(() => { if (g.__skWorker!.running.size || g.__skWorker!.busyAuto) void keepAwake(); }, 60_000);
     setInterval(() => void automations().catch((e) => console.error("[worker] automations", e)), 120_000);
     setTimeout(() => void automations().catch((e) => console.error("[worker] automations", e)), 15_000);
   }).catch((e) => console.error("[worker] recover", e));
 }
 
-/** Runs left 'running' by a dead process (no heartbeat for 3 minutes) are marked failed. */
+/** Runs left 'running' by a dead process (no heartbeat for 90 s) go back in the queue, or fail when they get no further. */
 async function recoverStale() {
-  const cutoff = new Date(Date.now() - 3 * 60_000);
+  const cutoff = new Date(Date.now() - 90_000);
   const stale = or(isNull(schema.runs.heartbeatAt), lt(schema.runs.heartbeatAt, cutoff));
   for (const run of await db().select().from(schema.runs).where(and(eq(schema.runs.status, "running"), stale))) {
-    const res = await db().update(schema.runs).set({ status: "failed", error: "The server restarted while this run was in progress. It did not count against your allowance.", finishedAt: new Date() })
+    const resume = nextResume(parseJson<{ resume?: Resume }>(run.summary, {}).resume, run.turns ?? 0);
+    const res = await db().update(schema.runs).set(resume
+      ? { status: "queued", worker: null, summary: JSON.stringify({ resume }) }
+      : { status: "failed", error: "The server stopped several times before this report could finish. Press Continue to go on from where it stopped.", finishedAt: new Date() })
       .where(and(eq(schema.runs.id, run.id), eq(schema.runs.status, "running"), stale));
-    if ((res[0] as { affectedRows?: number }).affectedRows === 1) await tellOwner(run, "failed", null, {}).catch((e) => console.error("[worker] tellOwner", e));
+    if ((res[0] as { affectedRows?: number }).affectedRows === 1 && !resume) await tellOwner(run, "failed", null, {}).catch((e) => console.error("[worker] tellOwner", e));
   }
 }
 
@@ -62,11 +71,11 @@ async function claimLoop() {
       .where(and(eq(schema.runs.status, "queued"), inArray(schema.runs.kind, s.kinds)))
       .orderBy(asc(schema.runs.createdAt)).limit(s.free);
     for (const r of queued) {
-      const res = await db().update(schema.runs).set({ status: "running", worker: WORKER_ID, startedAt: new Date(), heartbeatAt: new Date() })
+      const res = await db().update(schema.runs).set({ status: "running", worker: WORKER_ID, startedAt: r.startedAt ?? new Date(), heartbeatAt: new Date() })
         .where(and(eq(schema.runs.id, r.id), eq(schema.runs.status, "queued")));
       if ((res[0] as { affectedRows?: number }).affectedRows !== 1) continue;
       st.running.add(r.id);
-      void executeRun({ ...r, status: "running" }, WORKER_ID).finally(() => st.running.delete(r.id));
+      void executeRun({ ...r, status: "running", worker: WORKER_ID }, WORKER_ID).catch((e) => console.error("[worker] run", r.id, e)).finally(() => st.running.delete(r.id));
     }
   }
 }
@@ -84,17 +93,29 @@ async function countRunningKinds(ids: string[]) {
   return { agent };
 }
 
+const LOCK = "lock:automations";
+
+/** The host may run several server processes: only one at a time may start audits and paid rank checks. */
+async function holdAutomations(): Promise<boolean> {
+  const now = new Date();
+  await db().insert(schema.appKv).values({ k: LOCK, v: "", updatedAt: now }).onDuplicateKeyUpdate({ set: { k: LOCK } });
+  const res = await db().update(schema.appKv).set({ v: WORKER_ID, updatedAt: now })
+    .where(and(eq(schema.appKv.k, LOCK), or(eq(schema.appKv.v, ""), eq(schema.appKv.v, WORKER_ID), lt(schema.appKv.updatedAt, new Date(now.getTime() - 10 * 60_000)))));
+  return (res[0] as { affectedRows?: number }).affectedRows === 1;
+}
+
 async function automations() {
   const st = g.__skWorker!;
   if (st.busyAuto) return;
   st.busyAuto = true;
   try {
-    await recoverStale();
+    if (!(await holdAutomations())) return;
     await scheduledAudits();
     await rankChecks();
     await syncDue().catch((e) => console.error("[worker] search console", e));
     await weeklyDigest();
     await pruneActivity();
+    await db().update(schema.appKv).set({ v: "" }).where(and(eq(schema.appKv.k, LOCK), eq(schema.appKv.v, WORKER_ID)));
   } finally {
     st.busyAuto = false;
   }

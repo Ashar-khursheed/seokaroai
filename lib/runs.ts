@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { EventEmitter } from "node:events";
-import { and, eq, inArray, ne } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { db, parseJson, schema } from "@/lib/db";
 import { config } from "@/lib/config";
@@ -23,8 +23,9 @@ import { runQuickAudit, summarizeQuick } from "@/lib/engine/quick";
 import { sendMail } from "@/lib/email";
 import { runDoneEmail } from "@/lib/email/templates";
 import { effectivePlan } from "@/lib/plans";
-import { readJson, runFolder, type AuditInput, type KeywordInput } from "@/lib/files";
-import { saveRunFilesToDb } from "@/lib/run-files";
+import { listFiles, readJson, runFolder, type AuditInput, type KeywordInput } from "@/lib/files";
+import { dropSavedFile, ensureRunFiles, saveRunFilesToDb } from "@/lib/run-files";
+import { dropState, readState, spentIn, STATE_FILE, writeState, type AgentState, type PhaseResult, type Resume } from "@/lib/run-state";
 import { aiAllowance, type RunKind } from "@/lib/usage";
 import { logActivity } from "@/lib/activity";
 import { budgetAlerts } from "@/lib/budget-alerts";
@@ -75,6 +76,19 @@ export async function createRun(o: {
   return id;
 }
 
+/** Failed this month (the monthly count goes by the start date). */
+export const canRetry = (run: Run) => run.status === "failed" && run.createdAt.toISOString().slice(0, 7) === new Date().toISOString().slice(0, 7);
+
+export async function requeueFailed(id: string) {
+  await ensureRunFiles(id);
+  const st = readState(id);
+  // The writing step gets a new budget, and the files it wrote stay. Collected data is never paid for twice.
+  if (st && !st.loop) writeState(id, { base: spentIn(st) - (st.done.collect?.costUsd ?? 0), done: st.done.collect ? { collect: st.done.collect } : {}, loop: null });
+  const [run] = await db().select({ turns: schema.runs.turns }).from(schema.runs).where(eq(schema.runs.id, id)).limit(1);
+  await db().update(schema.runs).set({ status: "queued", error: null, finishedAt: null, startedAt: null, worker: null, summary: JSON.stringify({ resume: { n: 1, stuck: 0, turns: (run?.turns ?? 0) - 1 } }) })
+    .where(and(eq(schema.runs.id, id), eq(schema.runs.status, "failed")));
+}
+
 export async function cancelRun(id: string): Promise<boolean> {
   const l = live.get(id);
   if (l) {
@@ -92,10 +106,15 @@ export async function executeRun(run: Run, workerId: string) {
   const l: Live = { id: run.id, emitter: new EventEmitter(), abort: new AbortController() };
   l.emitter.setMaxListeners(50);
   live.set(run.id, l);
+  // Another server process may take the run over, or the owner may stop it there: then this one lets go.
+  const mine = and(eq(schema.runs.id, run.id), eq(schema.runs.worker, workerId), eq(schema.runs.status, "running"));
   const beat = setInterval(() => {
-    void db().update(schema.runs).set({ heartbeatAt: new Date() }).where(eq(schema.runs.id, run.id)).catch(() => {});
-  }, 30_000);
-  emit(run.id, { kind: "info", text: `Started on ${workerId}` });
+    void db().update(schema.runs).set({ heartbeatAt: new Date() }).where(mine)
+      .then((r) => { if ((r[0] as { affectedRows?: number }).affectedRows === 0) l.abort.abort(); }).catch(() => {});
+  }, 15_000);
+  const again = !!parseJson<{ resume?: Resume }>(run.summary, {}).resume;
+  if (again) await ensureRunFiles(run.id);
+  emit(run.id, { kind: "info", text: `${again ? "Picked up again" : "Started"} on ${workerId}` });
 
   let status: "done" | "failed" | "cancelled" = "done";
   let error: string | null = null;
@@ -120,11 +139,20 @@ export async function executeRun(run: Run, workerId: string) {
       if (!(await providerReady(ai.provider))) throw new Error(`AI is not configured on this server (${ai.provider === "openai" ? "OPENAI_API_KEY" : "ANTHROPIC_API_KEY"} missing).`);
       const [conn] = await db().select().from(schema.connectors).where(eq(schema.connectors.id, input.connectorId)).limit(1);
       if (!conn) throw new Error("The connector was deleted.");
+      // An interrupted attempt may have listed some changes already.
+      if (again) await db().delete(schema.fixChanges).where(and(eq(schema.fixChanges.runId, run.id), eq(schema.fixChanges.status, "proposed")));
       if (isCms(conn.kind)) {
         const r = await fx.proposeCmsFixes(run, input, say);
         summary = { connector: conn.kind, proposed: r.proposed };
       } else {
-        await fx.prepareCodeWorkspace(run, input, say);
+        // Going on is only possible while the half-edited copy of the code is still on this disk.
+        const work = path.join(dir, "workspace");
+        if (!again || !readState(run.id) || !fs.existsSync(work)) {
+          const old = readState(run.id);
+          if (old) writeState(run.id, { base: spentIn(old), done: {}, loop: null });
+          fs.rmSync(work, { recursive: true, force: true });
+          await fx.prepareCodeWorkspace(run, input, say);
+        }
         const r = await runAgent(run, dir, l.abort);
         cost = r.cost; turns = r.turns;
         if (r.error) { status = l.abort.signal.aborted ? "cancelled" : "failed"; error = r.error; }
@@ -146,9 +174,17 @@ export async function executeRun(run: Run, workerId: string) {
     clearInterval(beat);
   }
 
-  await db().update(schema.runs).set({
-    status, error, score, summary: JSON.stringify(summary), costUsd: cost, turns, finishedAt: new Date(), heartbeatAt: new Date(),
-  }).where(and(eq(schema.runs.id, run.id), ne(schema.runs.status, "cancelled")));
+  if (status === "done") { dropState(run.id); await dropSavedFile(run.id, STATE_FILE); }
+  const [saved] = await db().update(schema.runs).set({
+    status, error, score, summary: JSON.stringify(summary), ...(cost != null ? { costUsd: cost } : {}), ...(turns != null ? { turns } : {}), finishedAt: new Date(), heartbeatAt: new Date(),
+  }).where(mine);
+  if ((saved as { affectedRows?: number }).affectedRows !== 1) {
+    // Stopped by its owner, or continued by another process that now writes the result.
+    l.emitter.emit("end");
+    if (live.get(run.id) === l) live.delete(run.id);
+    if (cost) await budgetAlerts(run.userId).catch(() => {});
+    return;
+  }
   emit(run.id, { kind: status === "done" ? "done" : "error", text: status === "done" ? `Finished${cost != null ? ` · $${cost.toFixed(2)}` : ""}` : `${status}: ${error ?? ""}` });
   await saveRunFilesToDb(run.id).catch((e) => console.error("[runs] saveRunFilesToDb", e));
   l.emitter.emit("end");
@@ -305,7 +341,9 @@ async function runAgent(run: Run, dir: string, abort: AbortController): Promise<
   const [user] = await db().select().from(schema.users).where(eq(schema.users.id, run.userId)).limit(1);
   const plan = effectivePlan(user!);
   // The monthly allowance caps every run too (admins are not metered against a plan).
-  const left = user!.role === "admin" ? MAX_RUN_USD : (await aiAllowance(user!)).remainingUsd;
+  // What this run has already spent is part of its own budget, not of what is left for it.
+  const st = readState(run.id);
+  const left = user!.role === "admin" ? MAX_RUN_USD : (await aiAllowance(user!)).remainingUsd + (st ? spentIn(st) - st.base : 0);
   if (left <= 0.05) return { cost: null, turns: null, error: "This month's AI allowance is used up. It resets on the 1st." };
   const exec = (prompt: string, model: string, budget: number, phases?: Phases) => {
     if (left < budget) emit(run.id, { kind: "info", text: `Run budget lowered to the allowance left this month` });
@@ -325,7 +363,9 @@ async function runAgent(run: Run, dir: string, abort: AbortController): Promise<
     model = k.model || ai.claudeModel;
     budget = Math.min(k.budgetUsd || plan.battleBudgetUsd, plan.battleBudgetUsd || 1);
     fs.writeFileSync(path.join(dir, "keyword.json"), JSON.stringify(k, null, 2));
-    const serp = await liveTop10(k.keyword, k.country, k.language);
+    // Paid data: reuse it when this run already has it.
+    const have = readJson<NonNullable<Awaited<ReturnType<typeof liveTop10>>> & { source?: string }>(path.join(dir, "serp.json"));
+    const serp = have?.source === "dataforseo" ? have : await liveTop10(k.keyword, k.country, k.language);
     if (serp) {
       fs.writeFileSync(path.join(dir, "serp.json"), JSON.stringify({ source: "dataforseo", ...serp }, null, 2));
       emit(run.id, { kind: "info", text: `Live Google top 10 fetched (${serp.results.length} results)` });
@@ -338,7 +378,7 @@ async function runAgent(run: Run, dir: string, abort: AbortController): Promise<
     const a = parseJson<AuditInput>(run.input, {} as AuditInput);
     model = a.model || ai.claudeModel;
     budget = Math.min(a.budgetUsd || plan.deepBudgetUsd, plan.deepBudgetUsd || 3);
-    const psi = await prefetchPageSpeed(a.url, dir);
+    const psi = (st && readJson<PageSpeedSummary>(path.join(dir, "pagespeed-summary.json"))) || await prefetchPageSpeed(a.url, dir);
     let psiNote = "";
     if (psi) {
       const m = psi.mobile;
@@ -363,14 +403,36 @@ async function runAgent(run: Run, dir: string, abort: AbortController): Promise<
 export async function agentExec(runId: string, dir: string, prompt: string, claudeModel: string, budget: number, abort: AbortController, phases?: Phases): Promise<{ cost: number | null; turns: number | null; error: string | null }> {
   const ai = await getAiSettings();
   fs.writeFileSync(path.join(dir, "prompt.md"), prompt);
+  const [row] = await db().select({ cost: schema.runs.costUsd, turns: schema.runs.turns, summary: schema.runs.summary }).from(schema.runs).where(eq(schema.runs.id, runId)).limit(1);
+  const st: AgentState = readState(runId) ?? { base: Number(row?.cost ?? 0), done: {}, loop: null };
+  const oldTurns = st.loop || Object.keys(st.done).length ? 0 : row?.turns ?? 0;
+  if (parseJson<{ resume?: Resume }>(row?.summary, {}).resume) {
+    const files = listFiles(dir).map((f) => f.path).filter((f) => !/^(workspace|original|tool-outputs)\//.test(f)).slice(0, 80);
+    const note = `\n\n## Continue, do not start over\nAn earlier attempt was interrupted. These files are already in the folder: ${files.join(", ") || "(none)"}.\nRead the ones you need, keep what is complete, and do only the work that is still missing. Do not run a check again when its result is there.`;
+    prompt += note;
+    if (phases) phases = { collect: phases.collect + note, strategy: phases.strategy + note };
+  }
   if (ai.provider === "openai") {
     const cap = Math.min(budget, MAX_RUN_USD);
     const onEvent = (e: AgentEvent) => emit(runId, { kind: e.kind, text: e.text });
-    const step = async (model: string, p: string, usd: number, maxTurns: number, wrapUp?: string) => {
+    const step = async (phase: string, model: string, p: string, usd: number, maxTurns: number, wrapUp?: string): Promise<PhaseResult> => {
+      if (st.done[phase]) return st.done[phase];
       const r = await runOpenAIAgent({
         prompt: p, dir, model, signal: abort.signal, budgetUsd: usd, maxTurns, wrapUp, onEvent,
         price: priceFor(model, model === ai.openaiModel ? ai.openaiPrice : null),
+        resume: st.loop?.phase === phase ? st.loop.state : null,
+        save: async (state, costUsd, turnDone) => {
+          st.loop = { phase, costUsd, state };
+          writeState(runId, st);
+          // The money is spent whatever happens next, so it is on the books at once.
+          const turns = oldTurns + state.turn + Object.values(st.done).reduce((n, d) => n + d.turns, 0);
+          await db().update(schema.runs).set({ costUsd: spentIn(st), turns }).where(eq(schema.runs.id, runId)).catch(() => {});
+          if (turnDone) await saveRunFilesToDb(runId, true).catch(() => {});
+        },
       });
+      const result: PhaseResult = { costUsd: r.costUsd, turns: r.turns, error: r.error };
+      // A phase that broke off (outage, cancel) stays open, so a retry goes on from there. A spent budget is final.
+      if (!r.error || /^Stopped/.test(r.error)) { st.done[phase] = result; st.loop = null; writeState(runId, st); }
       emit(runId, { kind: "info", text: `${model}: ${r.usage.input.toLocaleString()} tokens in (${r.usage.cached.toLocaleString()} cached) / ${r.usage.output.toLocaleString()} out · $${r.costUsd.toFixed(2)}` });
       return r;
     };
@@ -379,18 +441,18 @@ export async function agentExec(runId: string, dir: string, prompt: string, clau
       // Hybrid: the cheap model collects (tool-heavy), the strong model writes strategy from the files.
       emit(runId, { kind: "info", text: `Phase 1 · ${ai.openaiModel} runs the checks and collects data` });
       fs.writeFileSync(path.join(dir, "prompt-phase1.md"), phases.collect);
-      const a = await step(ai.openaiModel, phases.collect, cap * 0.45, 60, PHASE1_WRAP);
-      if (abort.signal.aborted) return { cost: a.costUsd, turns: a.turns, error: "Cancelled" };
-      // Phase 1 failed before producing anything (bad model, key, quota): stop here and report that error.
-      if (a.error && a.usage.input === 0) return { cost: a.costUsd, turns: a.turns, error: a.error };
+      const a = await step("collect", ai.openaiModel, phases.collect, cap * 0.45, 60, PHASE1_WRAP);
+      if (abort.signal.aborted) return { cost: st.base + a.costUsd, turns: a.turns, error: "Cancelled" };
+      // Phase 1 broke off (outage, bad model, key, quota): stop here and report that error.
+      if (a.error && !st.done.collect) return { cost: st.base + a.costUsd, turns: a.turns, error: a.error };
       emit(runId, { kind: "info", text: `Phase 2 · ${strategyModel} writes the competitor analysis, strategy and reports` });
       fs.writeFileSync(path.join(dir, "prompt-phase2.md"), phases.strategy);
-      const b = await step(strategyModel, phases.strategy, Math.max(0.3, cap - a.costUsd), 80);
-      return { cost: a.costUsd + b.costUsd, turns: a.turns + b.turns, error: b.error };
+      const b = await step("strategy", strategyModel, phases.strategy, Math.max(0.3, cap - a.costUsd), 80);
+      return { cost: st.base + a.costUsd + b.costUsd, turns: a.turns + b.turns, error: b.error };
     }
     emit(runId, { kind: "info", text: `OpenAI agent · ${ai.openaiModel}` });
-    const r = await step(ai.openaiModel, prompt, cap, 90);
-    return { cost: r.costUsd, turns: r.turns, error: r.error };
+    const r = await step("all", ai.openaiModel, prompt, cap, 90);
+    return { cost: st.base + r.costUsd, turns: r.turns, error: r.error };
   }
   const run = { id: runId };
   const model = claudeModel;
@@ -444,5 +506,5 @@ export async function agentExec(runId: string, dir: string, prompt: string, clau
   } catch (e) {
     error = abort.signal.aborted ? "Cancelled" : String((e as Error)?.message ?? e).slice(0, 1000);
   }
-  return { cost, turns, error };
+  return { cost: cost == null ? null : st.base + cost, turns, error };
 }

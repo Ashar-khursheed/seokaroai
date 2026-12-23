@@ -29,10 +29,10 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
         for (const line of lines.slice(-800)) send(view(JSON.parse(line) as RunEvent));
       } catch { /* no events yet */ }
       const l = getLive(id);
-      const pending = found.run.status === "queued";
+      // Queued, or running in another server process: replay what there is and ask the client to come back.
+      const pending = found.run.status === "queued" || found.run.status === "running";
       if (!l && !pending) { send({}, "end"); controller.close(); return; }
       if (!l) {
-        // queued: tell the client to reconnect shortly
         send({ retry: true }, "end");
         controller.close();
         return;

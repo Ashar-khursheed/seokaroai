@@ -19,7 +19,7 @@ export function publicEvent(e: RunEvent): RunEvent {
   return { t: e.t, kind: e.kind, agent: e.agent, text: /^(Wrote |Agent finished)/.test(e.text) ? e.text : "" };
 }
 
-export interface RunProgress { status: string; elapsed: number; estimate: number; steps: string[]; current: number; detail: string }
+export interface RunProgress { status: string; elapsed: number; estimate: number; steps: string[]; current: number; detail: string; resumed: boolean }
 
 const isCmsFix = (r: { kind: string; summary: string | null }) => r.kind === "fix" && /"connector":"(wordpress|shopify)"/.test(r.summary ?? "");
 
@@ -64,6 +64,7 @@ export async function runProgress(run: Run): Promise<RunProgress> {
   let current = 0;
   steps.forEach(([, reached], i) => { if (reached) current = i; });
   return {
+    resumed: !!parseJson<{ resume?: { n: number } }>(run.summary, {}).resume?.n,
     status: run.status, estimate: await estimateSeconds(run.kind, cms), steps: steps.map(([s]) => s), current,
     elapsed: run.status === "running" && run.startedAt ? Math.max(0, Math.round((Date.now() - run.startedAt.getTime()) / 1000)) : 0,
     detail: pages && current === 1 ? `${pages[1]} of ${pages[2]} pages checked` : "",

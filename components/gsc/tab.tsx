@@ -6,7 +6,7 @@ import type { GscLink, Project } from "@/lib/db/schema";
 import { googleOauth } from "@/lib/integrations";
 import { projectKeywords } from "@/lib/queries";
 import { listSites, matchSites, siteLabel, type GscSitemap } from "@/lib/gsc/google";
-import { getReport, gscDaily, gscLink } from "@/lib/gsc/sync";
+import { getReport, gscDaily, gscLink, startSync } from "@/lib/gsc/sync";
 import { addDays, BUCKET_LABELS, change, HISTORY_DAYS, insights, mainCause, resolveRange, series, totals, type DayRow, type Pair, type Range, type Report, type Row } from "@/lib/gsc/insights";
 import { AutoRefresh, ConfirmButton, SubmitButton } from "@/components/client";
 import { Icon } from "@/components/icons";
@@ -25,6 +25,8 @@ const pct = (n: number) => `${(n * 100).toFixed(1)}%`;
 /** Search Console tab of a website: connect, then clicks, keywords, pages and changes between two periods. */
 export async function SearchConsoleTab({ p, sp, isOwner }: { p: Project; sp: Params; isOwner: boolean }) {
   const link = await gscLink(p.id);
+  // The nightly sync is missed when the server sleeps: catch up as soon as someone looks.
+  if (link && isOwner && link.nextSyncAt && link.nextSyncAt.getTime() <= Date.now()) startSync(p.id);
   if (!link) return isOwner ? <Connect p={p} /> : <Card title="Google Search Console"><p className="muted text-[14px]">The owner of this website has not connected Search Console.</p></Card>;
 
   const daily = await gscDaily(p.id);

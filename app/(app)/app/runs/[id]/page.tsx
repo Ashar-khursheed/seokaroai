@@ -7,7 +7,9 @@ import { runFolder } from "@/lib/files";
 import { ensureRunFiles } from "@/lib/run-files";
 import { runProgress } from "@/lib/run-status";
 import { Processing } from "@/components/processing";
-import { AutoRefresh, CancelRunButton } from "@/components/client";
+import { canRetry } from "@/lib/runs";
+import { retryRun } from "../../actions";
+import { AutoRefresh, CancelRunButton, SubmitButton } from "@/components/client";
 import { AuditView, type PrevAudit } from "@/components/report/audit-view";
 import { KeywordView } from "@/components/report/keyword-view";
 import { QuickView } from "@/components/report/quick-view";
@@ -18,11 +20,11 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   return { title: found?.run.title ?? "Report" };
 }
 
-export default async function RunPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ view?: string; file?: string }> }) {
+export default async function RunPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ view?: string; file?: string; error?: string }> }) {
   const id = decodeURIComponent((await params).id);
   const found = await ownedRun(id);
   if (!found) notFound();
-  const { view, file } = await searchParams;
+  const { view, file, error } = await searchParams;
   const dir = runFolder(id);
   fs.mkdirSync(dir, { recursive: true });
   const running = found.run.status === "running" || found.run.status === "queued";
@@ -48,6 +50,14 @@ export default async function RunPage({ params, searchParams }: { params: Promis
   return (
     <>
       <AutoRefresh active={running} ms={20000} />
+      {error && <div role="alert" className="mb-5 rounded-xl border border-crit/30 bg-crit/10 px-4 py-3 text-[14px]">{error}</div>}
+      {canRetry(run) && (
+        <form action={retryRun} className="panel mb-5 flex flex-wrap items-center gap-3 p-4">
+          <input type="hidden" name="runId" value={id} />
+          <p className="min-w-[220px] flex-1 text-[14px]"><b>This report did not finish.</b> {run.kind === "quick" ? "Start it again. It does not count twice." : "Continue it: finished steps are kept, and it does not count twice."}</p>
+          <SubmitButton className="btn btn-brand" pendingText="Starting…">{run.kind === "quick" ? "Try again" : "Continue"}</SubmitButton>
+        </form>
+      )}
       {found.run.kind === "keyword" ? <KeywordView {...props} /> : found.run.kind === "deep" ? <AuditView {...props} prev={prevAudit} /> : found.run.kind === "fix" ? <FixView {...props} /> : <QuickView {...props} />}
     </>
   );

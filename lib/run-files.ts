@@ -67,7 +67,14 @@ function collectPersistable(root: string): { rel: string; full: string; size: nu
  * Persist all report files for a run (JSON, markdown, HTML, PDF, screenshots, events.jsonl)
  * into MySQL `run_files` so reports survive redeploys and ephemeral disks.
  */
-export async function saveRunFilesToDb(runId: string): Promise<number> {
+const savedAs = new Map<string, Map<string, string>>();
+
+/** Forget one saved file, so a later restore does not bring it back. */
+export async function dropSavedFile(runId: string, rel: string) {
+  await rawPool().query("DELETE FROM run_files WHERE run_id = ? AND path = ?", [runId, rel]).catch(() => {});
+}
+
+export async function saveRunFilesToDb(runId: string, changedOnly = false): Promise<number> {
   const dir = runFolder(runId);
   if (!fs.existsSync(dir)) return 0;
   const files = collectPersistable(dir);
@@ -77,8 +84,12 @@ export async function saveRunFilesToDb(runId: string): Promise<number> {
   await ensureTable();
   const now = new Date();
   let saved = 0;
+  const seen = savedAs.get(runId) ?? new Map<string, string>();
+  if (changedOnly) savedAs.set(runId, seen); else savedAs.delete(runId);
   for (const f of files) {
     try {
+      const sig = `${f.size}:${fs.statSync(f.full).mtimeMs}`;
+      if (changedOnly && seen.get(f.rel) === sig) continue;
       const content = fs.readFileSync(f.full);
       await pool.query(
         `INSERT INTO run_files (run_id, path, content, size, updated_at)
@@ -86,6 +97,7 @@ export async function saveRunFilesToDb(runId: string): Promise<number> {
          ON DUPLICATE KEY UPDATE content = VALUES(content), size = VALUES(size), updated_at = VALUES(updated_at)`,
         [runId, f.rel, content, content.length, now],
       );
+      seen.set(f.rel, sig);
       saved++;
     } catch (e: any) {
       if (e?.code === "ER_NO_SUCH_TABLE") {

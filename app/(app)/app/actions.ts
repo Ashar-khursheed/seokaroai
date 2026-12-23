@@ -10,8 +10,9 @@ import { removeAccount } from "@/lib/gsc/google";
 import { unlinkProject } from "@/lib/gsc/sync";
 import { config, COUNTRIES, LANGUAGES, MODELS } from "@/lib/config";
 import { effectivePlan } from "@/lib/plans";
-import { monthlyUsage, runBlocked } from "@/lib/usage";
-import { createRun } from "@/lib/runs";
+import { ownedRun } from "@/lib/access";
+import { monthlyUsage, runBlocked, type RunKind } from "@/lib/usage";
+import { canRetry, createRun, requeueFailed } from "@/lib/runs";
 import { domainOf, normalizeUrl, publicUrlProblem } from "@/lib/url-safety";
 import { ownedProject } from "@/lib/queries";
 import { AUDIT_FLOW_KEYS } from "@/lib/prompts";
@@ -97,6 +98,20 @@ export async function startQuickAudit(fd: FormData) {
     input: { url: p.url, competitors: [], flows: [], model: "", budgetUsd: 0, maxPages: effectivePlan(user).limits.pagesPerAudit },
   });
   redirect(`/app/runs/${encodeURIComponent(id)}`);
+}
+
+/** Continue a failed report. Finished steps and files are kept, so they are not paid for again. */
+export async function retryRun(fd: FormData) {
+  const found = await ownedRun(str(fd, "runId", 100));
+  if (!found) redirect("/app/runs");
+  const { run, user } = found;
+  const back = `/app/runs/${encodeURIComponent(run.id)}`;
+  if (!canRetry(run)) redirect(back);
+  const [owner] = await db().select().from(schema.users).where(eq(schema.users.id, run.userId)).limit(1);
+  const blocked = (await runBlocked(owner, run.kind as RunKind)) ?? (rateLimit(`retry:${user.id}`, 6, 600) ? null : "Please wait a few minutes before trying again.");
+  if (blocked) redirect(`${back}?error=${encodeURIComponent(blocked)}`);
+  await requeueFailed(run.id);
+  redirect(back);
 }
 
 export async function startDeepAudit(_: FormState, fd: FormData): Promise<FormState> {

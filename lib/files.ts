@@ -62,7 +62,7 @@ export function readText(file: string, max = 2_000_000): string | null {
 export interface FileEntry { path: string; size: number }
 
 const SKIP_DIRS = new Set(["node_modules", ".git", "__pycache__"]);
-const HIDDEN = new Set(["prompt.md", "prompt-phase1.md", "prompt-phase2.md", "events.jsonl"]);
+const HIDDEN = new Set(["prompt.md", "prompt-phase1.md", "prompt-phase2.md", "events.jsonl", "agent-state.json", "agent-state.json.tmp"]);
 
 export function listFiles(root: string, limit = 3000): FileEntry[] {
   const out: FileEntry[] = [];

@@ -58,7 +58,7 @@ export function Processing({ id, kind, name, initial, email, children }: { id: s
           <span className="proc-ring" /><span className="proc-dot" /><span className="proc-dot proc-dot-2" />
           <span className="proc-core"><Icon name={k.icon} size={30} /></span>
         </div>
-        <h1 className="mt-6 text-[22px] font-semibold tracking-[-0.02em]">{queued ? "You are next in line" : k.title}</h1>
+        <h1 className="mt-6 text-[22px] font-semibold tracking-[-0.02em]">{queued ? (p.resumed ? "Picking up where it stopped" : "You are next in line") : k.title}</h1>
         <p className="muted mt-1 max-w-full truncate text-[14px]">{name}</p>
         <p className="mt-4 text-[15px] font-medium">{queued ? "It starts by itself in a moment." : timeLeft(p, elapsed)}</p>
         <p key={note} className="muted animate-fade-in mt-1 min-h-[2.6em] text-[13.5px]">{k.notes[note % k.notes.length]}</p>
