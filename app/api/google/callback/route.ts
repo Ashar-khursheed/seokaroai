@@ -4,7 +4,7 @@ import { NextResponse } from "next/server";
 import { currentUser } from "@/lib/auth";
 import { config } from "@/lib/config";
 import { ownedProject } from "@/lib/queries";
-import { connectAccount, listSites, matchSites } from "@/lib/gsc/google";
+import { authUrl, connectAccount, listSites, matchSites } from "@/lib/gsc/google";
 import { linkProject, startSync } from "@/lib/gsc/sync";
 
 export const runtime = "nodejs";
@@ -15,7 +15,7 @@ export async function GET(req: Request) {
   const q = new URL(req.url).searchParams;
   const user = await currentUser();
   if (!user) return NextResponse.redirect(`${config.appUrl}/login`);
-  const [nonce, projectId, userId] = ((await cookies()).get("sk_gsc")?.value ?? "").split(".");
+  const [nonce, projectId, userId, retry] = ((await cookies()).get("sk_gsc")?.value ?? "").split(".");
   const p = await ownedProject(user, Number(projectId));
   const back = (params: string) => {
     const res = NextResponse.redirect(`${config.appUrl}/app${p ? `/projects/${p.id}?tab=search${params}` : ""}`);
@@ -30,7 +30,14 @@ export async function GET(req: Request) {
   }
   if (q.get("error")) return err(q.get("error") === "access_denied" ? "Google access was not allowed, so nothing was connected." : "Google sign-in failed. Please try again.");
   try {
-    const accountId = await connectAccount(user.id, q.get("code") ?? "");
+    const account = await connectAccount(user.id, q.get("code") ?? "", retry ? Buffer.from(retry, "base64url").toString("utf8") : "");
+    if ("retryEmail" in account) {
+      const next = crypto.randomBytes(24).toString("base64url");
+      const res = NextResponse.redirect((await authUrl(next, account.retryEmail))!);
+      res.cookies.set("sk_gsc", `${next}.${p.id}.${user.id}.${Buffer.from(account.retryEmail).toString("base64url")}`, { httpOnly: true, sameSite: "lax", secure: config.isProd, path: "/api/google", maxAge: 900 });
+      return res;
+    }
+    const accountId = account.id;
     const matches = matchSites(await listSites(accountId), p.domain);
     // One clear choice: link it. Otherwise the tab lists the options (or explains that none match).
     if (matches.length === 1 || matches[0] === `sc-domain:${p.domain}`) {

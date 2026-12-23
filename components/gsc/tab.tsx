@@ -102,6 +102,7 @@ async function Connect({ p }: { p: Project }) {
             <a href={`/api/google/connect?project=${p.id}`} className="btn btn-brand mt-6 px-5 py-3 text-[15px]"><Icon name="Plug" size={16} />{checked.length ? "Connect another account" : "Connect Search Console"}</a>
           </>
         ) : <p className="muted mt-6 rounded-xl bg-[var(--panel2)] px-4 py-3 text-[13.5px]">Search Console is not set up on this server yet. An admin can turn it on in Admin → Integrations.</p>}
+        {ready && !options.length && <p className="mt-3 text-[13px]">On Google&apos;s screen, tick the box for Search Console, then press Continue.</p>}
         <p className="muted mt-4 flex items-center justify-center gap-1.5 text-[12.5px]"><Icon name="Lock" size={12} className="shrink-0" />Read-only access. We cannot change anything in your Google account, and you can disconnect at any time.</p>
       </div>
     </Card>

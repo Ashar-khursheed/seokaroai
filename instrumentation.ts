@@ -2,6 +2,7 @@
 export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
   dropPlaceholderEnv();
+  usePublicOrigin();
   await guardStdin();
   const { startWorker } = await import("./lib/worker");
   startWorker();
@@ -16,6 +17,16 @@ function dropPlaceholderEnv() {
   for (const [k, v] of Object.entries(process.env)) {
     if (v != null && ["-", "none"].includes(v.trim().toLowerCase())) delete process.env[k];
   }
+}
+
+/**
+ * After a form action redirects, Next.js fetches the target page from its own origin with the visitor's
+ * cookies. The standalone server sets that to localhost:3000, but LiteSpeed listens on a socket instead,
+ * so on shared hosting that port can belong to someone else. Use the public address.
+ */
+function usePublicOrigin() {
+  const url = process.env.APP_URL || "";
+  if (process.env.NODE_ENV === "production" && url.startsWith("https://")) process.env.__NEXT_PRIVATE_ORIGIN = new URL(url).origin;
 }
 
 /**

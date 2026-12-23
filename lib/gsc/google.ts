@@ -14,12 +14,16 @@ export class GscError extends Error {
   constructor(message: string, readonly code: "reauth" | "forbidden" | "rate" | "other" = "other") { super(message); }
 }
 
-export async function authUrl(state: string): Promise<string | null> {
+/**
+ * `retryEmail`: second try for a customer who left the Search Console box unticked. Asking for that one
+ * permission alone makes Google show a plain Allow screen, without a box to miss.
+ */
+export async function authUrl(state: string, retryEmail?: string): Promise<string | null> {
   const o = await googleOauth();
   if (!o) return null;
   return `https://accounts.google.com/o/oauth2/v2/auth?${new URLSearchParams({
-    client_id: o.clientId, redirect_uri: redirectUri(), response_type: "code", scope: `openid email ${GSC_SCOPE}`,
-    access_type: "offline", prompt: "consent", state,
+    client_id: o.clientId, redirect_uri: redirectUri(), response_type: "code", scope: retryEmail ? GSC_SCOPE : `openid email ${GSC_SCOPE}`,
+    access_type: "offline", prompt: "consent", state, ...(retryEmail ? { login_hint: retryEmail } : {}),
   })}`;
 }
 
@@ -37,14 +41,17 @@ async function tokenRequest(params: Record<string, string>): Promise<TokenReply>
   return data;
 }
 
-/** Finish the OAuth flow: store (or refresh) the Google account and return its id. */
-export async function connectAccount(userId: number, code: string): Promise<number> {
+/** Finish the OAuth flow: store (or refresh) the Google account. `retryEmail` in the answer means the Search Console box was left unticked. */
+export async function connectAccount(userId: number, code: string, knownEmail = ""): Promise<{ id: number } | { retryEmail: string }> {
   const t = await tokenRequest({ grant_type: "authorization_code", code, redirect_uri: redirectUri() });
-  if (!t.scope?.split(" ").includes(GSC_SCOPE)) throw new GscError("Search Console access was not allowed. Connect again and tick the Search Console box on Google's screen.");
-  if (!t.refresh_token) throw new GscError("Google did not return a long-term token. Please connect again.");
   // Received directly from Google over TLS, so the signature does not need checking.
-  let email = "";
-  try { email = String(JSON.parse(Buffer.from(t.id_token!.split(".")[1], "base64url").toString("utf8")).email ?? "").toLowerCase(); } catch { /* handled below */ }
+  let email = knownEmail;
+  if (!email) try { email = String(JSON.parse(Buffer.from(t.id_token!.split(".")[1], "base64url").toString("utf8")).email ?? "").toLowerCase(); } catch { /* handled below */ }
+  if (!t.scope?.split(" ").includes(GSC_SCOPE)) {
+    if (email && !knownEmail) return { retryEmail: email };
+    throw new GscError("Search Console access was not allowed. Connect again and tick the Search Console box on Google's screen.");
+  }
+  if (!t.refresh_token) throw new GscError("Google did not return a long-term token. Please connect again.");
   if (!email) throw new GscError("Google did not share the account's email address. Please connect again.");
   const now = new Date();
   const refreshToken = encrypt(t.refresh_token);
@@ -53,7 +60,7 @@ export async function connectAccount(userId: number, code: string): Promise<numb
   const rows = await db().select().from(schema.googleAccounts).where(eq(schema.googleAccounts.userId, userId));
   const id = rows.find((r) => r.email.toLowerCase() === email)!.id;
   tokens.delete(id);
-  return id;
+  return { id };
 }
 
 const g = globalThis as unknown as { __skGscTokens?: Map<number, { token: string; exp: number }> };
