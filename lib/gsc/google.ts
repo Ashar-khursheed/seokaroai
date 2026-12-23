@@ -110,10 +110,15 @@ export async function listSites(accountId: number): Promise<string[]> {
 
 export interface GscRow { keys: string[]; clicks: number; impressions: number; position: number }
 
-export async function searchAnalytics(accountId: number, siteUrl: string, q: { from: string; to: string; dims: string[]; limit: number; host?: string | null }): Promise<GscRow[]> {
+export async function searchAnalytics(accountId: number, siteUrl: string, q: { from: string; to: string; dims: string[]; limit: number; host?: string | null; page?: string; query?: string }): Promise<GscRow[]> {
+  const filters = [
+    ...(q.host ? [{ dimension: "page", operator: "includingRegex", expression: `^https?://(www\\.)?${q.host.replace(/[.]/g, "\\.")}(:[0-9]+)?/` }] : []),
+    ...(q.page ? [{ dimension: "page", operator: "equals", expression: q.page }] : []),
+    ...(q.query ? [{ dimension: "query", operator: "equals", expression: q.query }] : []),
+  ];
   const r = await api<{ rows?: GscRow[] }>(accountId, `${V3}/${encodeURIComponent(siteUrl)}/searchAnalytics/query`, {
     startDate: q.from, endDate: q.to, dimensions: q.dims, rowLimit: q.limit, type: "web",
-    ...(q.host ? { dimensionFilterGroups: [{ filters: [{ dimension: "page", operator: "includingRegex", expression: `^https?://(www\\.)?${q.host.replace(/[.]/g, "\\.")}(:[0-9]+)?/` }] }] } : {}),
+    ...(filters.length ? { dimensionFilterGroups: [{ filters }] } : {}),
   });
   return r.rows ?? [];
 }

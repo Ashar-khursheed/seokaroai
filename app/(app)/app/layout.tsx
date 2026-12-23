@@ -7,6 +7,7 @@ import { Logo } from "@/components/logo";
 import { Icon } from "@/components/icons";
 import { AppNav, type NavItem } from "@/components/app-nav";
 import { ActionForm, SubmitButton } from "@/components/client";
+import { Bell } from "@/components/bell";
 import { MobileDrawer } from "@/components/mobile-drawer";
 import { logout } from "@/app/(auth)/actions";
 import { resendVerification } from "./actions";
@@ -23,6 +24,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     { href: "/app/battles/new", label: "Keyword battle", icon: "Swords" },
     { href: "/app/outreach", label: "Reddit & Quora", icon: "Sparkles", badge: "Add-on" },
     { href: "/app/runs", label: "Reports", icon: "FileText" },
+    { href: "/app/activity", label: "Activity", icon: "Activity" },
   ];
   const sites: NavItem[] = [
     ...projects.map((p) => ({ href: `/app/projects/${p.id}`, label: p.name, icon: "Globe", badge: p.lastScore != null ? String(p.lastScore) : undefined })),
@@ -50,8 +52,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   );
   return (
     <div className="min-h-screen lg:grid lg:grid-cols-[248px_1fr]">
-      <aside className="sticky top-0 hidden h-screen flex-col border-r line lg:flex" style={{ background: "var(--bg-elev)" }}>
-        <div className="flex h-14 items-center px-4"><Link href="/app"><Logo size={22} /></Link></div>
+      <aside className="sticky top-0 z-40 hidden h-screen flex-col border-r line lg:flex" style={{ background: "var(--bg-elev)" }}>
+        <div className="relative z-10 flex h-14 items-center justify-between pl-4 pr-2.5"><Link href="/app"><Logo size={22} /></Link><Bell align="left" /></div>
         <div className="flex-1 overflow-y-auto px-2.5 py-3">{nav}</div>
         {upgrade}
         {userBox}
@@ -60,6 +62,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b line px-4 backdrop-blur-xl lg:hidden" style={{ background: "color-mix(in oklab, var(--bg) 80%, transparent)" }}>
           <Link href="/app"><Logo size={22} /></Link>
           <Link href="/app/projects/new" className="btn ml-auto !px-2.5 sm:!px-3" aria-label="Add website"><Icon name="Plus" size={16} /><span className="hidden sm:inline">Add website</span></Link>
+          <Bell />
           <MobileDrawer title={<Logo size={22} />}>
             <div className="flex-1 px-2.5 py-3">{nav}</div>
             {upgrade}

@@ -16,7 +16,7 @@ export default async function Settings() {
           <div className="break-words text-sm"><span className="font-semibold">Email:</span> {user.email} {user.emailVerifiedAt ? <span className="text-emerald-600">✓ confirmed</span> : <span className="text-amber-600">not confirmed</span>}</div>
           <fieldset className="space-y-2 text-sm">
             <legend className="mb-1 font-semibold">Email me</legend>
-            <label className="flex items-start gap-2 sm:items-center"><input type="checkbox" name="emailRuns" defaultChecked={!!user.emailRuns} className="mt-1 shrink-0 sm:mt-0" /> <span>When an audit or keyword battle finishes</span></label>
+            <label className="flex items-start gap-2 sm:items-center"><input type="checkbox" name="emailRuns" defaultChecked={!!user.emailRuns} className="mt-1 shrink-0 sm:mt-0" /> <span>When a report, keyword battle or AI fix is ready</span></label>
             <label className="flex items-start gap-2 sm:items-center"><input type="checkbox" name="emailAlerts" defaultChecked={!!user.emailAlerts} className="mt-1 shrink-0 sm:mt-0" /> <span>Ranking alerts (big moves, top-10 changes)</span></label>
             <label className="flex items-start gap-2 sm:items-center"><input type="checkbox" name="emailWeekly" defaultChecked={!!user.emailWeekly} className="mt-1 shrink-0 sm:mt-0" /> <span>Weekly report every Monday</span></label>
           </fieldset>

@@ -1,5 +1,6 @@
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
+import { logActivity } from "@/lib/activity";
 import { config } from "@/lib/config";
 import { sendMail } from "@/lib/email";
 import { aiAllowanceEmail } from "@/lib/email/templates";
@@ -21,6 +22,7 @@ export async function budgetAlerts(userId: number): Promise<void> {
   const [row] = await db().select().from(schema.appKv).where(eq(schema.appKv.k, k)).limit(1);
   if (Number(row?.v ?? 0) >= level) return;
   await db().insert(schema.appKv).values({ k, v: String(level), updatedAt: now }).onDuplicateKeyUpdate({ set: { v: String(level), updatedAt: now } });
+  await logActivity(userId, { icon: "Gauge", title: level === 100 ? "This month's AI allowance is used up" : `${Math.round(a.pct)}% of this month's AI allowance is used`, link: "/app/billing", notify: true });
   const plan = effectivePlan(user);
   const mail = aiAllowanceEmail({ pct: level === 100 ? 100 : a.pct, planName: plan.name, resets: fmtReset(a.resetsAt), url: `${config.appUrl}/app/billing`, topPlan: plan.code === "agency" });
   await sendMail({ to: user.email, userId, kind: "ai_allowance", ...mail });

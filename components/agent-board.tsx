@@ -50,8 +50,8 @@ export function AgentBoard({ runId, running, agents, doneFiles }: { runId: strin
   }, [runId, running, router]);
 
   const state = useMemo(() => {
-    const out = new Map<string, { status: "waiting" | "working" | "done" | "skipped"; last?: string; steps: number }>();
-    for (const a of agents) out.set(a.id, { status: doneFiles.map(canonPath).some((f) => f === canonPath(a.file) || f.startsWith(canonPath(a.file) + "/")) ? "done" : "waiting", steps: 0 });
+    const out = new Map<string, { status: "waiting" | "working" | "done" | "skipped"}>();
+    for (const a of agents) out.set(a.id, { status: doneFiles.map(canonPath).some((f) => f === canonPath(a.file) || f.startsWith(canonPath(a.file) + "/")) ? "done" : "waiting" });
     const finished = events.some((e) => e.kind === "done" || e.kind === "error");
     for (const e of events) {
       const who = norm(e.agent);
@@ -61,8 +61,6 @@ export function AgentBoard({ runId, running, agents, doneFiles }: { runId: strin
       }
       if (!a) continue;
       const s = out.get(a.id)!;
-      s.steps++;
-      if (e.kind !== "agent" || !/^Agent finished/.test(e.text)) s.last = e.text;
       if (s.status === "waiting") s.status = "working";
       if (/^Agent finished/.test(e.text) || fileHit(e.text, a.file)) s.status = "done";
       // a specialist writing its own findings file also counts as done
@@ -78,28 +76,11 @@ export function AgentBoard({ runId, running, agents, doneFiles }: { runId: strin
   const skipped = [...state.values()].filter((s) => s.status === "skipped").length;
   const total = Math.max(1, agents.length - skipped);
   const done = [...state.values()].filter((s) => s.status === "done").length;
-  const working = [...state.values()].filter((s) => s.status === "working").length;
-  const pct = Math.round((done / total) * 100);
   const phases = Array.from(new Set(agents.map((a) => a.phase)));
 
   return (
     <div className="space-y-5">
-      <div className="panel overflow-hidden p-4 sm:p-5">
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="relative grid h-10 w-10 shrink-0 place-items-center rounded-xl border line text-brand-500">
-            <Icon name="BrainCircuit" size={19} />
-            {running && <span className="live-dot absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-brand-500" />}
-          </span>
-          <div className="min-w-0 flex-1">
-            <div className="font-semibold">{running ? "Your agent team is working" : "Agent team"}</div>
-            <div className="muted text-[13px]">{done} of {total} done{running && working ? ` · ${working} working now` : ""}{skipped ? ` · ${skipped} not needed for this site` : ""}</div>
-          </div>
-          <div className="shrink-0 text-2xl font-semibold tabular-nums">{pct}%</div>
-        </div>
-        <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-[var(--panel2)]">
-          <div className={`h-full rounded-full bg-gradient-to-r from-brand-500 to-teal-400 transition-[width] duration-700 ${running ? "progress-glow" : ""}`} style={{ width: `${Math.max(pct, running ? 3 : 0)}%` }} />
-        </div>
-      </div>
+      {!running && <p className="muted text-[13px]">{done} of {total} specialists finished{skipped ? ` · ${skipped} not needed for this site` : ""}</p>}
 
       {phases.map((ph) => (
         <div key={ph}>
@@ -121,13 +102,10 @@ export function AgentBoard({ runId, running, agents, doneFiles }: { runId: strin
                       <div className={`mt-0.5 flex items-center gap-1.5 text-[12px] ${s.status === "done" ? "text-low" : s.status === "working" ? "text-brand-500" : "muted"}`}>
                         {s.status === "working" && running && <span className="live-dot h-1.5 w-1.5 rounded-full bg-current" />}
                         {s.status === "done" ? "Done" : s.status === "working" ? (running ? "Working" : "Stopped") : s.status === "skipped" ? "Not needed" : "Waiting"}
-                        {s.steps > 0 && <span className="muted">· {s.steps} steps</span>}
                       </div>
                     </div>
                   </div>
-                  <p className={`mt-3 line-clamp-2 min-h-[2.5em] break-words font-mono text-[11.5px] leading-snug ${s.status === "working" ? "" : "muted"}`}>
-                    {s.status === "working" && s.last ? s.last : a.role}
-                  </p>
+                  <p className="muted mt-3 line-clamp-2 min-h-[2.5em] break-words text-[12.5px] leading-snug">{a.role}</p>
                   {s.status === "working" && running && <div className="agent-shimmer mt-3 h-1 rounded-full" />}
                 </div>
               );

@@ -294,3 +294,15 @@ pre { max-width: 100%; }
 @media (hover: none) {
   .card-hover:hover { transform: none; }
 }
+
+/* Processing screen: a progress ring with two dots travelling around it. */
+.proc-orbit { position: relative; width: 128px; height: 128px; display: grid; place-items: center; }
+.proc-ring { position: absolute; inset: 8px; border-radius: 50%; background: conic-gradient(#1f86ff, #12c2a9 var(--pct), var(--panel2) var(--pct)); mask: radial-gradient(farthest-side, transparent calc(100% - 6px), #000 calc(100% - 5px)); }
+.proc-core { display: grid; place-items: center; width: 80px; height: 80px; border-radius: 50%; color: var(--color-brand-500); background: var(--panel2); box-shadow: 0 0 44px -8px color-mix(in oklab, var(--color-brand-500) 60%, transparent); animation: card-breathe-soft 2.8s ease-in-out infinite; }
+.proc-dot { position: absolute; inset: 0; animation: proc-spin 3.6s linear infinite; }
+.proc-dot::before { content: ""; position: absolute; left: 50%; top: -1px; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; background: #1f86ff; box-shadow: 0 0 12px #1f86ff; }
+.proc-dot-2 { animation-duration: 5.4s; animation-direction: reverse; }
+.proc-dot-2::before { background: #12c2a9; box-shadow: 0 0 12px #12c2a9; width: 6px; height: 6px; margin-left: -3px; }
+.animate-fade-in { animation: fade-in .6s ease both; }
+@keyframes proc-spin { to { transform: rotate(360deg); } }
+@keyframes card-breathe-soft { 50% { transform: scale(1.05); } }

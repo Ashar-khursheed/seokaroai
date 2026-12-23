@@ -1,7 +1,7 @@
 import Link from "next/link";
 import path from "node:path";
 import { listFiles, readJson } from "@/lib/files";
-import { CancelRunButton, LiveLog, PrintButton } from "@/components/client";
+import { LiveLog, PrintButton } from "@/components/client";
 import { Card, ScoreRing, SevBadge, StatusPill, fileUrl, kb, scoreColor, sevBorder } from "@/components/ui";
 import { FileLinks, FileView, MarkdownFile, RunShell, SideGroup, SideLink, href, type ViewProps } from "./shared";
 import { AgentBoard } from "@/components/agent-board";
@@ -32,7 +32,7 @@ export interface PrevAudit {
   categories: { label: string; score: number | null }[];
 }
 
-export function AuditView({ run, dir, view, file, prev }: ViewProps & { prev?: PrevAudit | null }) {
+export function AuditView({ run, dir, view, file, prev, admin, waiting }: ViewProps & { prev?: PrevAudit | null }) {
   const id = run.id;
   const data = readJson<AuditData>(path.join(dir, "audit-data.json"));
   const files = listFiles(dir);
@@ -52,7 +52,7 @@ export function AuditView({ run, dir, view, file, prev }: ViewProps & { prev?: P
   const dataFiles = files.filter((f) => !f.path.includes("/") && /\.(json|txt|xml)$/i.test(f.path));
   const pdf = exportsList.find((f) => f.path.endsWith(".pdf"));
   const htmlReport = exportsList.find((f) => /report.*\.html$/i.test(f.path));
-  const v = file ? "file" : view || (data || running ? "overview" : "log");
+  const v = file ? "file" : view && (admin || view !== "log") ? view : "overview";
   const doneFiles = files.map((f) => f.path);
   const boardAgents = AGENTS.map(({ id, name, icon, phase, role, file, when }) => ({ id, name, icon, phase, role, file, when }));
   const phases = Array.isArray(data?.action_plan) ? data!.action_plan : (data?.action_plan as { phases?: [] } | undefined)?.phases ?? [];
@@ -75,7 +75,7 @@ export function AuditView({ run, dir, view, file, prev }: ViewProps & { prev?: P
         <SideLink to={href(id, { view: "plan" })} active={v === "plan"}>Action plan</SideLink>
         <SideLink to={href(id, { view: "shots" })} active={v === "shots"}>Screenshots ({shots.length})</SideLink>
         <SideLink to={href(id, { view: "team" })} active={v === "team"}>Agent team</SideLink>
-        <SideLink to={href(id, { view: "log" })} active={v === "log"}>Live activity</SideLink>
+        {admin && <SideLink to={href(id, { view: "log" })} active={v === "log"}>Technical log</SideLink>}
       </SideGroup>
       {top.length > 0 && <SideGroup title="Documents"><FileLinks id={id} files={top} current={file} /></SideGroup>}
       {findings.length > 0 && <SideGroup title={`Agent findings (${findings.length})`}><FileLinks id={id} files={findings} current={file} strip="findings/" /></SideGroup>}
@@ -86,11 +86,11 @@ export function AuditView({ run, dir, view, file, prev }: ViewProps & { prev?: P
   );
 
   return (
-    <RunShell side={side}>
+    <RunShell side={side} waiting={!!waiting}>
       {v === "file" && file && <Card><FileView id={id} dir={dir} rel={file} /></Card>}
       {v === "team" && <AgentBoard runId={id} running={running} agents={boardAgents} doneFiles={doneFiles} />}
       {v === "log" && (
-        <Card title={<span className="flex flex-wrap items-center gap-3">Live activity {running && <CancelRunButton id={id} />}</span>}>
+        <Card title="Technical log (admins only)">
           {run.error && <div className="mb-3 break-words rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{run.error}</div>}
           <LiveLog id={id} running={running} />
         </Card>
@@ -98,7 +98,7 @@ export function AuditView({ run, dir, view, file, prev }: ViewProps & { prev?: P
 
       {v === "overview" && (
         <>
-          <section className="panel flex flex-col gap-4 p-4 sm:flex-row sm:flex-wrap sm:items-center sm:gap-6 sm:p-6">
+          {waiting ?? <section className="panel flex flex-col gap-4 p-4 sm:flex-row sm:flex-wrap sm:items-center sm:gap-6 sm:p-6">
             <ScoreRing score={data?.summary?.health_score ?? run.score ?? null} size={130} />
             <div className="min-w-0 flex-1">
               <div className="text-xs font-bold uppercase tracking-wider text-brand-600">AI deep audit · SEO health score</div>
@@ -115,20 +115,16 @@ export function AuditView({ run, dir, view, file, prev }: ViewProps & { prev?: P
               </div>
             </div>
             <div className="flex w-full flex-wrap gap-2 sm:w-auto print:hidden">
-              {running ? (
-                <CancelRunButton id={id} />
-              ) : (
                 <>
                   <a className="btn btn-primary" href={`/api/runs/${encodeURIComponent(id)}/export?print=1`} target="_blank" rel="noopener">Save PDF</a>
                   <a className="btn" href={`/api/runs/${encodeURIComponent(id)}/export?download=1`}>Download HTML</a>
                   {pdf && <a className="btn" href={fileUrl(id, pdf.path, true)}>Raw PDF</a>}
                   {htmlReport && <a className="btn" href={fileUrl(id, htmlReport.path)} target="_blank" rel="noopener">Raw HTML</a>}
                 </>
-              )}
             </div>
-          </section>
-          {running && <><AgentBoard runId={id} running agents={boardAgents} doneFiles={doneFiles} /><p className="muted text-[12.5px]">The report fills in as agents finish. You can close this page; we email you when it is ready. Raw activity is under Live activity.</p></>}
-          {!data && !running && <Card><div className="muted">No audit-data.json in this run{run.error ? `: ${run.error}` : "."} Open the files on the left for whatever was produced.</div></Card>}
+          </section>}
+          {running && <><AgentBoard runId={id} running agents={boardAgents} doneFiles={doneFiles} /></>}
+          {!data && !running && <Card><div className="muted">{run.error ?? "This audit has no summary."} Anything that was finished is listed in the menu.</div></Card>}
           {data && (
             <div className="grid gap-5 xl:grid-cols-2">
               <Card title="Top issues">

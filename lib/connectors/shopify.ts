@@ -26,6 +26,22 @@ async function shop(cfg: Record<string, string>, token: string, path: string, in
 
 const strip = (html: string) => (html || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 
+async function toItem(cfg: Record<string, string>, token: string, p: any, bodyMax: number): Promise<ContentItem> {
+  let seoTitle = "", seoDesc = "";
+  try {
+    const mf = await shop(cfg, token, `/products/${p.id}/metafields.json?namespace=global`);
+    for (const m of mf.metafields ?? []) {
+      if (m.key === "title_tag") seoTitle = m.value;
+      if (m.key === "description_tag") seoDesc = m.value;
+    }
+  } catch { /* metafields optional */ }
+  return {
+    type: "product", id: `product:${p.id}`, label: p.title, url: `https://${cfg.shop}/products/${p.handle}`,
+    fields: { title: p.title ?? "", seo_title: seoTitle, seo_description: seoDesc, body_text: strip(p.body_html).slice(0, bodyMax) },
+    editable: ["title", "seo_title", "seo_description"],
+  };
+}
+
 export const shopify: CmsDriver = {
   kind: "shopify",
   async test(cfg, token) {
@@ -40,19 +56,7 @@ export const shopify: CmsDriver = {
     const out: ContentItem[] = [];
     const d = await shop(cfg, token, `/products.json?limit=${Math.min(limit, 50)}&fields=id,title,handle,body_html,images`);
     for (const p of d.products ?? []) {
-      let seoTitle = "", seoDesc = "";
-      try {
-        const mf = await shop(cfg, token, `/products/${p.id}/metafields.json?namespace=global`);
-        for (const m of mf.metafields ?? []) {
-          if (m.key === "title_tag") seoTitle = m.value;
-          if (m.key === "description_tag") seoDesc = m.value;
-        }
-      } catch { /* metafields optional */ }
-      out.push({
-        type: "product", id: `product:${p.id}`, label: p.title, url: `https://${cfg.shop}/products/${p.handle}`,
-        fields: { title: p.title ?? "", seo_title: seoTitle, seo_description: seoDesc, body_text: strip(p.body_html).slice(0, 1500) },
-        editable: ["title", "seo_title", "seo_description"],
-      });
+      out.push(await toItem(cfg, token, p, 1500));
       for (const img of (p.images ?? []).slice(0, 4)) {
         out.push({
           type: "image", id: `image:${p.id}:${img.id}`, label: `${p.title} · image ${img.position ?? ""}`.trim(), url: img.src,
@@ -61,6 +65,13 @@ export const shopify: CmsDriver = {
       }
     }
     return out;
+  },
+  async findByUrl(cfg, token, url) {
+    // Only products are editable here. /collections/x/products/y is the same product as /products/y.
+    const handle = /\/products\/([^/?#]+)/.exec(url)?.[1];
+    if (!handle) return null;
+    const d = await shop(cfg, token, `/products.json?handle=${encodeURIComponent(decodeURIComponent(handle))}&fields=id,title,handle,body_html`);
+    return d.products?.[0] ? toItem(cfg, token, d.products[0], 8000) : null;
   },
   async apply(cfg, token, resourceId, field, value) {
     const parts = resourceId.split(":");

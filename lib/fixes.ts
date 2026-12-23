@@ -10,18 +10,23 @@ import { copyTree, applyToFolder } from "@/lib/connectors/folder";
 import { openPullRequest, relPath } from "@/lib/connectors/github";
 import type { ContentItem } from "@/lib/connectors/types";
 import type { Run, User } from "@/lib/db/schema";
+import { logActivity } from "@/lib/activity";
+import { focusText, type GscFocus } from "@/lib/gsc/fix";
 
 export interface FixInput {
   projectId: number;
   connectorId: number;
   sourceRunId?: string | null;
   instructions?: string;
+  /** Set when the fix was started from the Search Console tab: it works on this one page instead of audit findings. */
+  gsc?: GscFocus;
 }
 
 type Emit = (text: string, kind?: "info" | "tool" | "text" | "error") => void;
 
 // ------------------------------------------------------------------ findings from earlier audits
 export async function findingsFor(input: FixInput): Promise<{ text: string; from: string | null }> {
+  if (input.gsc) return { text: focusText(input.gsc), from: null };
   let runId = input.sourceRunId ?? null;
   if (!runId) {
     const [r] = await db().select({ id: schema.runs.id }).from(schema.runs)
@@ -60,12 +65,18 @@ export async function proposeCmsFixes(run: Run, input: FixInput, emit: Emit): Pr
   const driver = CMS[c.kind];
   const { cfg, secret } = connectorCreds(c);
   emit(`Reading content from ${c.name}`, "tool");
-  const items = await driver.listContent(cfg, secret, 40);
-  emit(`Loaded ${items.length} items`, "info");
+  let items: ContentItem[];
+  if (input.gsc) {
+    const item = await driver.findByUrl(cfg, secret, input.gsc.page);
+    if (!item) throw new Error(`${c.name} cannot edit ${input.gsc.page}. ${c.kind === "shopify" ? "Only product pages can be changed through Shopify." : "Only published pages and posts can be changed through WordPress, not archives or theme templates."}`);
+    items = [item];
+  } else items = await driver.listContent(cfg, secret, 40);
+  emit(`Loaded ${items.length} item${items.length === 1 ? "" : "s"}`, "info");
   const { text: findings } = await findingsFor(input);
   const catalog = items.map((it) => ({ id: it.id, type: it.type, label: it.label, url: it.url, editable: it.editable, fields: it.fields }));
-  const prompt = `Audit findings for this site:\n${findings}\n\nOwner instructions: ${input.instructions || "(none)"}\n\nCMS items (JSON):\n${JSON.stringify(catalog).slice(0, 120_000)}\n\n` +
-    `Propose up to 40 changes that fix the findings (missing/weak titles, SEO titles, meta descriptions, empty or poor alt text).\n` +
+  const prompt = `${input.gsc ? "Task" : "Audit findings for this site"}:\n${findings}\n\nOwner instructions: ${input.instructions || "(none)"}\n\nCMS items (JSON):\n${JSON.stringify(catalog).slice(0, 120_000)}\n\n` +
+    (input.gsc ? `Propose at most one change per editable field of this item, and only where the new value is clearly better for the task. Return an empty list if nothing should change.\n`
+      : `Propose up to 40 changes that fix the findings (missing/weak titles, SEO titles, meta descriptions, empty or poor alt text).\n`) +
     `Return JSON: {"changes":[{"id":"<item id>","field":"<editable field>","value":"<new value>","reason":"<which finding this fixes, with the current problem>","severity":"High|Medium|Low"}]}`;
   emit("AI is drafting changes", "tool");
   const { text } = await complete({ system: FIX_SYSTEM, prompt, json: true, maxTokens: 12000 });
@@ -115,7 +126,7 @@ export async function codeFixPrompt(run: Run, dir: string): Promise<string> {
   return `You are fixing SEO issues directly in the source code of the website ${p?.url ?? ""}, unattended.
 The code is in ./workspace. Edit ONLY files inside ./workspace. ./original is a read-only reference copy: never edit it.
 
-## Audit findings to fix
+## ${input.gsc ? "Your task" : "Audit findings to fix"}
 ${findings}
 
 ## Owner instructions
@@ -124,9 +135,12 @@ ${input.instructions || "(none)"}
 ## How to work
 1. Detect the stack (Next.js, Nuxt, Astro, WordPress theme, Shopify Liquid theme, Laravel/Blade, static HTML, ...) and where
    titles, meta tags, canonicals, robots, sitemap, structured data and images are produced.
-2. Fix what the findings ask for, in the way that stack expects: titles and meta descriptions, canonical tags, noindex on
+2. ${input.gsc ? `Find the file or content that produces ${JSON.stringify(input.gsc.page)} and improve only that page: its title, meta description,
+   headings and text, plus a few internal links to it from closely related pages. If one template produces many pages, change the
+   data for this page, never the template for all of them. If the text lives in a database and not in this code, change nothing and say
+   so in the summary.` : `Fix what the findings ask for, in the way that stack expects: titles and meta descriptions, canonical tags, noindex on
    app/account/cart pages, sitemap generation, robots.txt with the sitemap line, JSON-LD (Organization, Product, Article,
-   BreadcrumbList), image alt attributes and width/height, a single H1, internal links to orphan pages, security headers.
+   BreadcrumbList), image alt attributes and width/height, a single H1, internal links to orphan pages, security headers.`}
 3. Keep changes minimal and safe: do not change business logic, styling, dependencies, lockfiles or build config beyond what a
    fix needs. Do not add packages. Do not run installs, builds or git. Never invent facts, prices or reviews.
 4. Write ./FIX-SUMMARY.md (in the run folder root, not in workspace): a table of every file you changed, what changed and which
@@ -179,6 +193,11 @@ export async function collectCodeChanges(run: Run, connectorId: number, emit: Em
 }
 
 // ------------------------------------------------------------------ apply / undo (called by server actions)
+/** Record applied or undone changes in the owner's activity log. */
+export async function logChanges(run: Run, n: number, what: "applied" | "undone" | "sent to GitHub as a pull request") {
+  if (n > 0) await logActivity(run.userId, { icon: what === "undone" ? "Undo2" : "WandSparkles", title: `${n} change${n === 1 ? "" : "s"} ${what} · ${run.title}`, link: `/app/runs/${encodeURIComponent(run.id)}`, projectId: run.projectId });
+}
+
 export async function applyChanges(user: User, runId: string, ids: number[]): Promise<{ applied: number; failed: number; prUrl?: string; error?: string }> {
   const [run] = await db().select().from(schema.runs).where(eq(schema.runs.id, runId)).limit(1);
   if (!run || (run.userId !== user.id && user.role !== "admin")) throw new Error("Not found");
@@ -203,6 +222,7 @@ export async function applyChanges(user: User, runId: string, ids: number[]): Pr
       try { await CMS[conn.kind].apply(cfg, secret, c.resourceId, c.field, c.newValue ?? ""); await mark(c.id, "applied"); applied++; }
       catch (e) { await mark(c.id, "failed", String((e as Error).message).slice(0, 500)); failed++; }
     }
+    await logChanges(run, applied, "applied");
     return { applied, failed };
   }
   if (conn.kind === "local") return { applied: 0, failed: 0, error: "Changes to a computer folder are applied by your browser. Use the Apply to my folder button." };
@@ -213,11 +233,13 @@ export async function applyChanges(user: User, runId: string, ids: number[]): Pr
     const url = await openPullRequest(cfg, secret, files, "SEO fixes from SEOKaroAI", `Automated SEO fixes proposed by SEOKaroAI.\n\n${summary}`.slice(0, 60_000), branch);
     for (const c of changes) await mark(c.id, "applied");
     const s = parseJson<Record<string, unknown>>(run.summary, {});
-    await db().update(schema.runs).set({ summary: JSON.stringify({ ...s, pr_url: url }) }).where(eq(schema.runs.id, runId));
+    await db().update(schema.runs).set({ summary: JSON.stringify({ ...s, pr_url: url, merged_at: undefined }) }).where(eq(schema.runs.id, runId));
+    await logChanges(run, changes.length, "sent to GitHub as a pull request");
     return { applied: changes.length, failed: 0, prUrl: url };
   }
   applyToFolder(cfg, files, path.join(runFolder(runId), "backup"));
   for (const c of changes) await mark(c.id, "applied");
+  await logChanges(run, changes.length, "applied");
   return { applied: changes.length, failed: 0 };
 }
 
@@ -238,5 +260,6 @@ export async function revertChange(user: User, changeId: number): Promise<string
     return String((e as Error).message).slice(0, 300);
   }
   await db().update(schema.fixChanges).set({ status: "reverted" }).where(eq(schema.fixChanges.id, c.id));
+  await logChanges(run, 1, "undone");
   return null;
 }

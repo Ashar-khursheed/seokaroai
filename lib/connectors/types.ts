@@ -16,6 +16,8 @@ export interface CmsDriver {
   kind: "wordpress" | "shopify";
   test(cfg: Record<string, string>, secret: string): Promise<TestResult>;
   listContent(cfg: Record<string, string>, secret: string, limit: number): Promise<ContentItem[]>;
+  /** The item behind one public address, or null when this CMS connection cannot edit that page. */
+  findByUrl(cfg: Record<string, string>, secret: string, url: string): Promise<ContentItem | null>;
   apply(cfg: Record<string, string>, secret: string, resourceId: string, field: string, value: string): Promise<void>;
 }
 

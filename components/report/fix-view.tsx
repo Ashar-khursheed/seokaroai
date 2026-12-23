@@ -1,23 +1,27 @@
 import fs from "node:fs";
 import path from "node:path";
+import { Suspense } from "react";
 import { eq } from "drizzle-orm";
 import { db, parseJson, schema } from "@/lib/db";
 import { hunks, lineDiff } from "@/lib/diff";
-import { ActionForm, CancelRunButton, LiveLog, SubmitButton } from "@/components/client";
+import { ActionForm, LiveLog, SubmitButton } from "@/components/client";
 import { Icon } from "@/components/icons";
 import { Card, SevBadge, StatusPill } from "@/components/ui";
 import { applyFixChanges, undoFix } from "@/app/(app)/app/connect-actions";
 import { Markdown, type ViewProps } from "./shared";
+import { currentUser } from "@/lib/auth";
+import { FixResult } from "@/components/gsc/fix";
+import { PROBLEMS, type GscFocus } from "@/lib/gsc/fix";
 import { LocalApplyButton, LocalUndoButton } from "@/components/local-folder";
 
 const STATUS_STYLE: Record<string, string> = {
   proposed: "muted", applied: "text-low", failed: "text-crit", reverted: "muted line-through", skipped: "muted",
 };
 
-export async function FixView({ run, dir }: ViewProps) {
+export async function FixView({ run, dir, admin, waiting }: ViewProps) {
   const running = run.status === "running" || run.status === "queued";
   const changes = await db().select().from(schema.fixChanges).where(eq(schema.fixChanges.runId, run.id));
-  const input = parseJson<{ connectorId: number }>(run.input, { connectorId: 0 });
+  const input = parseJson<{ connectorId: number; gsc?: GscFocus }>(run.input, { connectorId: 0 });
   const [conn] = await db().select().from(schema.connectors).where(eq(schema.connectors.id, input.connectorId)).limit(1);
   const summary = parseJson<{ pr_url?: string }>(run.summary, {});
   const isCode = changes.some((c) => c.resourceType === "file") || conn?.kind === "github" || conn?.kind === "folder" || conn?.kind === "local";
@@ -27,15 +31,16 @@ export async function FixView({ run, dir }: ViewProps) {
 
   return (
     <div className="space-y-5">
-      <section className="flex flex-wrap items-center gap-4 sm:gap-5">
+      {waiting ?? <section className="flex flex-wrap items-center gap-4 sm:gap-5">
         <span className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl border line bg-[var(--panel)] text-brand-500"><Icon name="WandSparkles" size={24} /></span>
         <div className="min-w-0 flex-1">
           <div className="text-[13px] font-medium text-brand-500">AI auto-fix</div>
           <h1 className="truncate text-xl font-semibold tracking-[-0.03em] sm:text-2xl">{run.title}</h1>
-          <div className="muted mt-1 flex flex-wrap items-center gap-3 text-[13px]"><StatusPill status={run.status} /><span>{changes.length} proposed · {changes.filter((c) => c.status === "applied").length} applied</span>{conn && <span>via {conn.name}</span>}</div>
+          <div className="muted mt-1 flex flex-wrap items-center gap-3 text-[13px]"><StatusPill status={run.status} /><span>{changes.length} proposed · {changes.filter((c) => c.status === "applied").length} applied</span>{conn && <span>via {conn.name}</span>}{input.gsc && <span className="break-words">{PROBLEMS[input.gsc.problem]}{input.gsc.query && ` · “${input.gsc.query}”`}</span>}</div>
         </div>
-        {running && <CancelRunButton id={run.id} />}
-      </section>
+      </section>}
+
+      {run.error && <Card><p className="break-words text-[14px] text-crit">{run.error}</p></Card>}
 
       {summary.pr_url && (
         <a href={summary.pr_url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-3 rounded-xl border border-low/30 bg-low/10 px-4 py-3 text-[14px]">
@@ -43,7 +48,11 @@ export async function FixView({ run, dir }: ViewProps) {
         </a>
       )}
 
-      {(running || changes.length === 0) && <Card title={running ? "Working" : "Activity"}><LiveLog id={run.id} running={running} compact={running} />{run.error && <p className="mt-3 break-words text-[13px] text-crit">{run.error}</p>}</Card>}
+      {input.gsc && <Suspense><FixResult run={run} focus={input.gsc} isOwner={(await currentUser())?.id === run.userId} /></Suspense>}
+
+      {!running && run.status === "done" && changes.length === 0 && <Card><p className="text-[14px]">{input.gsc ? "AI found nothing on this page that is clearly worth changing for this keyword. A keyword battle shows what the top results do differently." : "AI found nothing that needs changing here."}</p></Card>}
+
+      {admin && (running || changes.length === 0) && <Card title="Technical log (admins only)"><LiveLog id={run.id} running={running} compact /></Card>}
 
       {fixSummary && <Card title="What the agent changed"><Markdown src={fixSummary} /></Card>}
 

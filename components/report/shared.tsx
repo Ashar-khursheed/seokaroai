@@ -10,6 +10,10 @@ export interface ViewProps {
   dir: string;
   view?: string;
   file?: string;
+  /** Admins also see the raw technical log. */
+  admin?: boolean;
+  /** The waiting screen, set while the run is queued or running. */
+  waiting?: React.ReactNode;
 }
 
 export function href(id: string, q: Record<string, string>) {
@@ -71,9 +75,9 @@ export function FileLinks({ id, files, current, strip = "" }: { id: string; file
   ))}</>;
 }
 
-export function RunShell({ side, children }: { side: React.ReactNode; children: React.ReactNode }) {
+export function RunShell({ side, children, waiting = false }: { side: React.ReactNode; children: React.ReactNode; waiting?: boolean }) {
   return (
-    <div className="flex flex-col gap-6 lg:flex-row">
+    <div className={`flex ${waiting ? "flex-col-reverse" : "flex-col"} gap-6 lg:flex-row`}>
       <aside className="panel h-fit min-w-0 shrink-0 py-3 print:hidden lg:sticky lg:top-6 lg:max-h-[calc(100vh-3rem)] lg:w-72 lg:overflow-y-auto">{side}</aside>
       <div className="min-w-0 flex-1 space-y-5">{children}</div>
     </div>

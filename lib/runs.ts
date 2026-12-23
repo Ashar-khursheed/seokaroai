@@ -26,6 +26,7 @@ import { effectivePlan } from "@/lib/plans";
 import { readJson, runFolder, type AuditInput, type KeywordInput } from "@/lib/files";
 import { saveRunFilesToDb } from "@/lib/run-files";
 import { aiAllowance, type RunKind } from "@/lib/usage";
+import { logActivity } from "@/lib/activity";
 import { budgetAlerts } from "@/lib/budget-alerts";
 import type { Run } from "@/lib/db/schema";
 
@@ -107,9 +108,9 @@ export async function executeRun(run: Run, workerId: string) {
     if (run.kind === "quick") {
       const input = parseJson<AuditInput>(run.input, { url: "" } as AuditInput);
       const report = await runQuickAudit(input.url, dir, input.maxPages ?? 10, (m) => emit(run.id, { kind: "tool", text: m }));
+      if (report.pages.every((p) => p.score == null)) throw new Error("No page could be fetched. Check that the site is online and not blocking bots.");
       summary = summarizeQuick(report);
       score = report.score;
-      if (report.pages.every((p) => p.score == null)) throw new Error("No page could be fetched. Check that the site is online and not blocking bots.");
     } else if (run.kind === "fix") {
       const fx = await import("@/lib/fixes");
       const { isCms } = await import("@/lib/connectors");
@@ -156,6 +157,8 @@ export async function executeRun(run: Run, workerId: string) {
   if (cost) await budgetAlerts(run.userId).catch((e) => console.error("[runs] budgetAlerts", e));
 }
 
+const KIND_NAME: Record<string, string> = { quick: "Site audit", deep: "AI deep audit", keyword: "Keyword battle", fix: "AI fix" };
+
 async function afterRun(run: Run, status: string, score: number | null, summary: Record<string, unknown>) {
   let prevScore: number | null = null;
   if (run.projectId && status === "done" && score != null && run.kind !== "keyword") {
@@ -163,12 +166,22 @@ async function afterRun(run: Run, status: string, score: number | null, summary:
     prevScore = p?.lastScore ?? null;
     await db().update(schema.projects).set({ lastScore: score, lastAuditAt: new Date() }).where(eq(schema.projects.id, run.projectId));
   }
+  await tellOwner(run, status, score, summary, prevScore);
+}
+
+/** Put the result under the bell and email it. A run the owner cancelled is not news. */
+export async function tellOwner(run: Run, status: string, score: number | null, summary: Record<string, unknown>, prevScore: number | null = null) {
+  if (status === "cancelled") return;
+  const ok = status === "done";
+  const found = Number(summary.proposed ?? 0);
+  const name = KIND_NAME[run.kind] ?? "Report";
+  const news = !ok ? `${name} did not finish` : run.kind === "fix" ? (found ? `${found} change${found === 1 ? "" : "s"} ready for your review` : "AI found nothing that needs changing") : `${name} ready${score != null ? `: ${score}/100` : ""}`;
+  const change = ok && prevScore != null && score != null && score !== prevScore ? ` (${score > prevScore ? "up" : "down"} from ${prevScore})` : "";
+  await logActivity(run.userId, { icon: ok ? "CircleCheck" : "TriangleAlert", title: `${news}${change} · ${run.title}`, link: `/app/runs/${encodeURIComponent(run.id)}`, projectId: run.projectId, notify: true });
   const [user] = await db().select().from(schema.users).where(eq(schema.users.id, run.userId)).limit(1);
   if (!user || !user.emailRuns) return;
-  // Scheduled audits only email when something got worse; the weekly digest covers the rest.
-  if (run.triggerType === "schedule" && status === "done" && !(prevScore != null && score != null && score <= prevScore - 5)) return;
   const top = ((summary.top_issues as { title: string }[]) ?? []).map((i) => i.title);
-  const mail = runDoneEmail({ title: run.title, kind: run.kind, score, status, url: `${config.appUrl}/app/runs/${encodeURIComponent(run.id)}`, topIssues: top });
+  const mail = runDoneEmail({ title: run.title, news: news + change, kind: run.kind, score, status, url: `${config.appUrl}/app/runs/${encodeURIComponent(run.id)}`, topIssues: top });
   await sendMail({ to: user.email, userId: user.id, kind: "run_done", ...mail });
 }
 

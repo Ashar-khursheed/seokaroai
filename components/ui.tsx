@@ -200,3 +200,8 @@ export function Empty({ icon = "Sparkles", title, text, action }: { icon?: strin
     </div>
   );
 }
+
+/** Form field with its label. */
+export function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return <label className="block"><span className="mb-1.5 block text-[13px] font-medium">{label}</span>{children}</label>;
+}

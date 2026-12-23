@@ -62,21 +62,21 @@ export function resetEmail(url: string) {
   };
 }
 
-export function runDoneEmail(o: { title: string; kind: string; score: number | null; status: string; url: string; topIssues: string[] }) {
+export function runDoneEmail(o: { title: string; news: string; kind: string; score: number | null; status: string; url: string; topIssues: string[] }) {
   const ok = o.status === "done";
-  const kindLabel = o.kind === "keyword" ? "Keyword battle" : o.kind === "deep" ? "AI deep audit" : "Site audit";
-  const issues = o.topIssues.slice(0, 5).map((i) => `<li style="margin:4px 0">${esc(i)}</li>`).join("");
+  const top = o.topIssues.slice(0, 5);
+  const issues = top.map((i) => `<li style="margin:4px 0">${esc(i)}</li>`).join("");
+  const review = ok && o.kind === "fix";
+  const note = !ok ? "It does not count towards your monthly limit. You can start it again." : review ? "Nothing changes on your website until you approve it." : "";
   return {
-    subject: ok ? `${kindLabel} ready: ${o.title}${o.score != null ? ` (${o.score}/100)` : ""}` : `${kindLabel} did not finish: ${o.title}`,
+    subject: `${o.news}: ${o.title}`,
     html: layout({
-      preheader: ok ? "Your report is ready." : "The run stopped before finishing.",
-      heading: ok ? `${kindLabel} ready` : `${kindLabel} did not finish`,
-      body: `<b>${esc(o.title)}</b>${o.score != null ? ` scored <b>${o.score}/100</b>.` : "."}` +
-        (issues ? `<br><br>Top issues:<ul style="padding-left:18px;margin:8px 0">${issues}</ul>` : "") +
-        (ok ? "" : "<br><br>Runs that fail do not count against your monthly allowance."),
-      cta: { label: "Open the report", url: o.url },
+      preheader: ok ? "It is ready for you." : "It stopped before finishing.",
+      heading: o.news,
+      body: `<b>${esc(o.title)}</b>` + (issues ? `<br><br>Fix these first:<ul style="padding-left:18px;margin:8px 0">${issues}</ul>` : "") + (note ? `<br><br>${note}` : ""),
+      cta: { label: review ? "Review the changes" : "Open the report", url: o.url },
     }),
-    text: text(`${kindLabel} ${ok ? "ready" : "did not finish"}: ${o.title}`, o.topIssues.slice(0, 5).map((i) => `- ${i}`).join("\n"), o.url),
+    text: text(`${o.news}: ${o.title}`, top.map((i) => `- ${i}`).join("\n"), note, o.url),
   };
 }
 

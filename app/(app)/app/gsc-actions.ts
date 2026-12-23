@@ -7,7 +7,14 @@ import { db, schema } from "@/lib/db";
 import { rateLimit, requireUser } from "@/lib/auth";
 import { ownedProject } from "@/lib/queries";
 import { inspectIndex, listSites, matchSites, type IndexStatus } from "@/lib/gsc/google";
-import { gscLink, linkProject, startSync, unlinkProject } from "@/lib/gsc/sync";
+import { logActivity } from "@/lib/activity";
+import { buildFocus } from "@/lib/gsc/fix";
+import { resolveRange } from "@/lib/gsc/insights";
+import { getReport, gscDaily, gscLink, linkProject, startSync, unlinkProject } from "@/lib/gsc/sync";
+import { ownedConnector } from "@/lib/connectors";
+import { runBlocked } from "@/lib/usage";
+import { createRun } from "@/lib/runs";
+import type { FormState } from "@/components/client";
 
 /** The website, only for its owner: an admin viewing it must not use the customer's Google access. */
 async function mine(fd: FormData) {
@@ -31,6 +38,7 @@ export async function linkSite(fd: FormData) {
   }
   if (problem) fail(p.id, problem);
   await linkProject(p.id, acc.id, siteUrl);
+  await logActivity(user.id, { icon: "SearchCheck", title: `Search Console connected to ${p.name}`, link: `/app/projects/${p.id}?tab=search`, projectId: p.id });
   startSync(p.id);
   redirect(`/app/projects/${p.id}?tab=search`);
 }
@@ -46,7 +54,33 @@ export async function syncGsc(fd: FormData) {
 export async function disconnectGsc(fd: FormData) {
   const { p } = await mine(fd);
   await unlinkProject(p.id);
+  await logActivity(p.userId, { icon: "Trash2", title: `Search Console disconnected from ${p.name}`, link: `/app/projects/${p.id}?tab=search`, projectId: p.id });
   redirect(`/app/projects/${p.id}?tab=search`);
+}
+
+/** Start an AI fix for one page. The browser names the page and keyword; the numbers come from our copy of the report. */
+export async function startGscFix(_: FormState, fd: FormData): Promise<FormState> {
+  const { user, p } = await mine(fd);
+  const s = (k: string, max = 2000) => String(fd.get(k) ?? "").trim().slice(0, max);
+  const link = await gscLink(p.id);
+  const last = (await gscDaily(p.id)).at(-1)?.day;
+  if (!link || !last) return { error: "Connect Search Console first." };
+  const c = await ownedConnector(user, Number(fd.get("connectorId")));
+  if (!c || c.projectId !== p.id || c.kind === "local") return { error: "Choose a connection for this website." };
+  if (c.status !== "ok") return { error: "This connection's last test failed. Test it again in Connect & Fix first." };
+  const range = resolveRange({ range: s("range"), from: s("from"), to: s("to"), compare: s("compare") }, last);
+  let focus;
+  try { focus = buildFocus(await getReport(link, range), range, s("problem"), s("page"), s("query")); }
+  catch (e) { return { error: `Google's data could not be read. ${(e as Error).message}` }; }
+  if (!focus) return { error: "This page and keyword are not in Google's data for this period. Go back and choose another." };
+  const blocked = await runBlocked(user, "fix");
+  if (blocked) return { error: blocked };
+  if (!rateLimit(`fix:${user.id}`, 4, 600)) return { error: "Please wait a few minutes before starting another fix." };
+  const id = await createRun({
+    userId: user.id, projectId: p.id, kind: "fix", title: `${p.name} · Search Console fix for ${new URL(focus.page).pathname}`,
+    input: { projectId: p.id, connectorId: c.id, instructions: s("instructions", 1000), gsc: focus },
+  });
+  redirect(`/app/runs/${encodeURIComponent(id)}`);
 }
 
 export interface InspectState { error?: string; url?: string; result?: IndexStatus }

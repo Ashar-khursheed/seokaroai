@@ -2,7 +2,7 @@ import path from "node:path";
 import { readJson } from "@/lib/files";
 import type { QuickReport } from "@/lib/engine/quick";
 import { Card, ScoreRing, SevBadge, scoreColor, sevBorder } from "@/components/ui";
-import { CancelRunButton, LiveLog, PrintButton } from "@/components/client";
+import { LiveLog, PrintButton } from "@/components/client";
 import type { ViewProps } from "./shared";
 
 const FACT_LABELS: Record<string, string> = {
@@ -15,32 +15,28 @@ const FACT_LABELS: Record<string, string> = {
   seo_score: "Lighthouse SEO", lcp_ms: "LCP (ms)", cls: "CLS", tbt_ms: "Total blocking time (ms)",
 };
 
-export function QuickView({ run, dir }: ViewProps) {
+export function QuickView({ run, dir, admin, waiting }: ViewProps) {
   const r = readJson<QuickReport>(path.join(dir, "quick-report.json"));
   const running = run.status === "running" || run.status === "queued";
   const input = JSON.parse(run.input) as { url: string };
   return (
     <div className="space-y-5">
-      <section className="panel flex flex-col gap-4 p-4 sm:flex-row sm:flex-wrap sm:items-center sm:gap-6 sm:p-6">
+      {waiting ?? <section className="panel flex flex-col gap-4 p-4 sm:flex-row sm:flex-wrap sm:items-center sm:gap-6 sm:p-6">
         <ScoreRing score={r?.score ?? null} size={120} />
         <div className="min-w-0 flex-1">
           <div className="text-xs font-bold uppercase tracking-wider text-brand-600">Site audit</div>
           <h1 className="truncate text-xl font-semibold tracking-[-0.02em] sm:text-2xl">{input.url.replace(/^https?:\/\//, "").replace(/\/$/, "")}</h1>
-          <div className="muted mt-1 text-sm">{r ? `${r.pages.length} pages checked · ${new Date(r.generated_at).toLocaleString()}` : run.status === "failed" ? run.error : "Running…"}</div>
+          <div className="muted mt-1 text-sm">{r ? `${r.pages.length} pages checked · ${new Date(r.generated_at).toLocaleString()}` : run.error ?? "No report was made."}</div>
         </div>
         <div className="flex flex-wrap gap-2 print:hidden">
-          {running ? (
-            <CancelRunButton id={run.id} />
-          ) : (
             <>
               <a className="btn btn-primary" href={`/api/runs/${encodeURIComponent(run.id)}/export?print=1`} target="_blank" rel="noopener">Save PDF</a>
               <a className="btn" href={`/api/runs/${encodeURIComponent(run.id)}/export?download=1`}>Download HTML</a>
             </>
-          )}
         </div>
-      </section>
+      </section>}
 
-      {(running || !r) && <Card title={running ? "Running now" : "Activity"}><LiveLog id={run.id} running={running} compact={!running ? false : true} /></Card>}
+      {admin && (running || !r) && <Card title="Technical log (admins only)"><LiveLog id={run.id} running={running} compact /></Card>}
 
       {r && (
         <>

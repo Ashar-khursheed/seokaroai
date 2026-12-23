@@ -3,6 +3,7 @@ import path from "node:path";
 import { ownedRun } from "@/lib/access";
 import { getLive, type RunEvent } from "@/lib/runs";
 import { runFolder } from "@/lib/files";
+import { publicEvent } from "@/lib/run-status";
 import { ensureRunFiles } from "@/lib/run-files";
 
 export const runtime = "nodejs";
@@ -13,6 +14,8 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
   const { id } = await ctx.params;
   const found = await ownedRun(id);
   if (!found) return new Response("Not found", { status: 404 });
+  // The raw log names models, commands and costs: customers get a reduced feed.
+  const view = found.user.role === "admin" ? (e: RunEvent) => e : publicEvent;
   const eventsPath = path.join(runFolder(id), "events.jsonl");
   if (!getLive(id) && !fs.existsSync(eventsPath)) {
     await ensureRunFiles(id, { onlyPath: "events.jsonl" });
@@ -23,7 +26,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       const send = (data: unknown, event = "message") => controller.enqueue(enc.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
       try {
         const lines = fs.readFileSync(path.join(runFolder(id), "events.jsonl"), "utf8").split("\n").filter(Boolean);
-        for (const line of lines.slice(-800)) send(JSON.parse(line) as RunEvent);
+        for (const line of lines.slice(-800)) send(view(JSON.parse(line) as RunEvent));
       } catch { /* no events yet */ }
       const l = getLive(id);
       const pending = found.run.status === "queued";
@@ -34,7 +37,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
         controller.close();
         return;
       }
-      const onEvent = (ev: RunEvent) => send(ev);
+      const onEvent = (ev: RunEvent) => send(view(ev));
       const onEnd = () => { send({}, "end"); cleanup(); try { controller.close(); } catch { /* closed */ } };
       const ping = setInterval(() => { try { controller.enqueue(enc.encode(": ping\n\n")); } catch { cleanup(); } }, 20000);
       const cleanup = () => { clearInterval(ping); l.emitter.off("event", onEvent); l.emitter.off("end", onEnd); };

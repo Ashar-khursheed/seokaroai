@@ -14,11 +14,12 @@ import { gatekeeperSecret, monthlyGatekeeperCount, recentGatekeeperLogs } from "
 import { latestTop10, ownedProject, projectKeywords, rankBuckets, rankHistory, recentRuns, scoreHistory } from "@/lib/queries";
 import { ActionForm, AutoRefresh, ConfirmButton, SubmitButton } from "@/components/client";
 import { Icon } from "@/components/icons";
-import { Card, Delta, KIND_ICON, KIND_LABEL, Position, ScoreChart, ScoreRing, SevBadge, Sparkline, StatusPill, timeAgo } from "@/components/ui";
+import { Field, Card, Delta, KIND_ICON, KIND_LABEL, Position, ScoreChart, ScoreRing, SevBadge, Sparkline, StatusPill, timeAgo } from "@/components/ui";
 import { addKeywords, deleteKeyword, deleteProject, startDeepAudit, startQuickAudit, updateProject } from "../../actions";
 import { deleteConnector, retestConnector, saveConnector, startFix } from "../../connect-actions";
 import { LocalFolderStart } from "@/components/local-folder";
 import { SearchConsoleTab, SearchSummary } from "@/components/gsc/tab";
+import { ResultsTab } from "@/components/results";
 import { AGENTS } from "@/lib/agents-catalog";
 
 const FLOW_LABELS: Record<string, string> = {
@@ -38,7 +39,7 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
   const p = await ownedProject(user, Number((await params).id));
   if (!p) notFound();
   const sp = await searchParams;
-  const tab = ["overview", "search", "rankings", "fix", "reports", "settings"].includes(sp.tab ?? "") ? sp.tab! : "overview";
+  const tab = ["overview", "results", "search", "rankings", "fix", "reports", "settings"].includes(sp.tab ?? "") ? sp.tab! : "overview";
   const plan = effectivePlan(user);
   const [kws, runs, history, conns] = await Promise.all([projectKeywords(p.id), recentRuns({ projectId: p.id, limit: 40 }), scoreHistory(p.id), projectConnectors(p.id)]);
   const latestAudit = runs.find((r) => r.status === "done" && (r.kind === "quick" || r.kind === "deep"));
@@ -57,7 +58,7 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
   const latestSummary = parseJson<{ categories?: { label: string; score: number | null }[]; top_issues?: { severity: string; title: string }[] }>(latestAudit?.summary, {});
   const running = runs.some((r) => r.status === "running" || r.status === "queued");
   const buckets = rankBuckets(kws);
-  const tabs: [string, string, string][] = [["overview", "Overview", "LayoutDashboard"], ["search", "Search Console", "SearchCheck"], ["rankings", `Rankings · ${kws.length}`, "TrendingUp"], ["fix", "Connect & Fix", "WandSparkles"], ["reports", `Reports · ${runs.length}`, "FileText"], ["settings", "Settings", "Settings"]];
+  const tabs: [string, string, string][] = [["overview", "Overview", "LayoutDashboard"], ["results", "Results", "ChartColumn"], ["search", "Search Console", "SearchCheck"], ["rankings", `Rankings · ${kws.length}`, "TrendingUp"], ["fix", "Connect & Fix", "WandSparkles"], ["reports", `Reports · ${runs.length}`, "FileText"], ["settings", "Settings", "Settings"]];
 
   return (
     <div className="space-y-6">
@@ -89,6 +90,8 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
           </Link>
         ))}
       </nav>
+
+      {tab === "results" && <ResultsTab p={p} isOwner={p.userId === user.id} />}
 
       {tab === "search" && <SearchConsoleTab p={p} sp={sp} isOwner={p.userId === user.id} />}
 
@@ -344,9 +347,6 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
   );
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return <label className="block"><span className="mb-1.5 block text-[13px] font-medium">{label}</span>{children}</label>;
-}
 
 function ConnectorForm({ projectId, kind, fields }: { projectId: number; kind: keyof typeof CONNECTOR_INFO; fields: { name: string; label: string; placeholder?: string; secret?: boolean; hint?: string }[] }) {
   const info = CONNECTOR_INFO[kind];

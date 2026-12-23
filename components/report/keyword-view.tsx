@@ -1,6 +1,6 @@
 import path from "node:path";
 import { listFiles, readJson, type KeywordInput } from "@/lib/files";
-import { CancelRunButton, LiveLog, PrintButton } from "@/components/client";
+import { LiveLog, PrintButton } from "@/components/client";
 import { Card, ScoreRing, SevBadge, StatusPill, sevBorder } from "@/components/ui";
 import { FileLinks, FileView, MarkdownFile, RunShell, SideGroup, SideLink, href, type ViewProps } from "./shared";
 
@@ -23,7 +23,7 @@ const COLS = ["target", "c1", "c2", "c3"];
 const show = (v: Cell) => (v === true ? "✓" : v === false ? "✗" : v == null || v === "" ? "–" : String(v));
 const host = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return ""; } };
 
-export function KeywordView({ run, dir, view, file }: ViewProps) {
+export function KeywordView({ run, dir, view, file, admin, waiting }: ViewProps) {
   const id = run.id;
   const input = JSON.parse(run.input) as KeywordInput;
   const running = run.status === "running" || run.status === "queued";
@@ -33,7 +33,7 @@ export function KeywordView({ run, dir, view, file }: ViewProps) {
   const recs: Rec[] = Array.isArray(recsRaw) ? recsRaw : recsRaw?.recommendations ?? [];
   const files = listFiles(dir);
   const pageLabel = (k?: string) => cmp?.pages?.find((p) => p.key === k)?.label ?? (k === "target" ? "Your page" : k ?? "");
-  const v = file ? "file" : view || (cmp ? "battle" : "log");
+  const v = file ? "file" : view && (admin || view !== "log") ? view : "battle";
 
   const side = (
     <>
@@ -47,26 +47,26 @@ export function KeywordView({ run, dir, view, file }: ViewProps) {
         <SideLink to={href(id, { view: "battle" })} active={v === "battle"}>Side-by-side</SideLink>
         <SideLink to={href(id, { view: "recs" })} active={v === "recs"}>Recommendations ({recs.length})</SideLink>
         <SideLink to={href(id, { view: "report" })} active={v === "report"}>Full report</SideLink>
-        <SideLink to={href(id, { view: "log" })} active={v === "log"}>Live activity</SideLink>
+        {admin && <SideLink to={href(id, { view: "log" })} active={v === "log"}>Technical log</SideLink>}
       </SideGroup>
       <SideGroup title="Files"><FileLinks id={id} files={files} current={file} /></SideGroup>
     </>
   );
 
   return (
-    <RunShell side={side}>
+    <RunShell side={side} waiting={!!waiting}>
       {v === "file" && file && <Card><FileView id={id} dir={dir} rel={file} /></Card>}
       {v === "log" && (
-        <Card title={<span className="flex flex-wrap items-center gap-3">Live activity {running && <CancelRunButton id={id} />}</span>}>
+        <Card title="Technical log (admins only)">
           {run.error && <div className="mb-3 break-words rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{run.error}</div>}
           <LiveLog id={id} running={running} />
         </Card>
       )}
-      {v === "report" && <Card><MarkdownFile dir={dir} rel="REPORT.md" fallback={<div className="muted">REPORT.md is not there yet.</div>} /></Card>}
+      {v === "report" && <Card><MarkdownFile dir={dir} rel="REPORT.md" fallback={<div className="muted">The full report is not ready yet.</div>} /></Card>}
 
       {v === "battle" && (
         <>
-          <section className="panel flex flex-col gap-4 p-4 sm:flex-row sm:flex-wrap sm:items-center sm:gap-6 sm:p-6">
+          {waiting ?? <section className="panel flex flex-col gap-4 p-4 sm:flex-row sm:flex-wrap sm:items-center sm:gap-6 sm:p-6">
             <ScoreRing score={cmp?.score ?? null} size={120} />
             <div className="min-w-0 flex-1">
               <div className="text-xs font-bold uppercase tracking-wider text-brand-600">How competitive your page is today</div>
@@ -75,17 +75,12 @@ export function KeywordView({ run, dir, view, file }: ViewProps) {
               <div className="mt-2 text-sm">Your position: <b>{cmp?.our_position ? `#${cmp.our_position}` : "not in the results checked"}</b></div>
             </div>
             <div className="flex flex-wrap gap-2 print:hidden">
-              {running ? (
-                <CancelRunButton id={id} />
-              ) : (
                 <>
                   <a className="btn btn-primary" href={`/api/runs/${encodeURIComponent(id)}/export?print=1`} target="_blank" rel="noopener">Save PDF</a>
                   <a className="btn" href={`/api/runs/${encodeURIComponent(id)}/export?download=1`}>Download HTML</a>
                 </>
-              )}
             </div>
-          </section>
-          {running && <Card title="Running now"><LiveLog id={id} running compact /></Card>}
+          </section>}
 
           {serp?.results && (
             <Card title="Who ranks">
@@ -158,7 +153,7 @@ export function KeywordView({ run, dir, view, file }: ViewProps) {
           )}
 
           {recs.length > 0 && <Card title="Top fixes"><RecList recs={recs.slice(0, 5)} pageLabel={pageLabel} /></Card>}
-          {!cmp && !running && <Card><div className="muted">comparison.json was not produced{run.error ? `: ${run.error}` : "."}</div></Card>}
+          {!cmp && !running && <Card><div className="muted">{run.error ?? "The comparison could not be made."}</div></Card>}
         </>
       )}
 

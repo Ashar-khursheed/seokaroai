@@ -9,7 +9,7 @@ export const LEGAL: Record<string, { title: string; description: string; body: s
   privacy: {
     title: "Privacy Policy",
     description: "How SEOKaroAI collects, uses and protects your personal data.",
-    body: `_Last updated: December 22, 2026_
+    body: `_Last updated: December 23, 2026_
 
 ## Who we are
 SEOKaroAI ("we", "us") provides an online SEO auditing, rank tracking and reporting service at seokaroai.com. Contact: support@seokaroai.com.
@@ -19,16 +19,16 @@ SEOKaroAI ("we", "us") provides an online SEO auditing, rank tracking and report
 - **Project data:** the website URLs, keywords, countries and settings you add, and the reports our service generates for them.
 - **Google Search Console data (only if you connect it):** your Google account email, an encrypted access token, and read-only search data for the property you choose: clicks, impressions, positions, search queries, pages, countries, devices, sitemaps and index status.
 - **Billing data:** subscriptions are sold by our reseller Paddle.com, which acts as Merchant of Record. Paddle processes your payment details; we receive your subscription status, plan and a customer reference, never your full card number.
-- **Usage and security data:** sign-in times, IP address and browser user agent for active sessions, and logs of emails we send you.
+- **Usage and security data:** sign-in times, IP address and browser user agent for active sessions, logs of emails we send you, and an activity log of what you do in the app (kept for 180 days).
 
 ## How we use it
 To provide the service (run audits, track rankings, send reports and alerts), to secure your account, to bill your subscription through Paddle, and to answer support requests. We do not sell personal data and we do not use your project data to advertise to you.
 
 ## Service providers
-We share the minimum data needed with: Paddle (billing), our email delivery provider, our hosting provider, Anthropic (AI processing of public web pages and your audit instructions), and search data providers used for rank tracking (the keywords and markets you track).
+We share the minimum data needed with: Paddle (billing), our email delivery provider, our hosting provider, our AI providers, Anthropic or OpenAI (AI processing of public web pages, content from the site you connect, and your instructions), and search data providers used for rank tracking (the keywords and markets you track).
 
 ## Google user data
-We use Search Console data only to show you reports about your own website inside SEOKaroAI. We do not sell it, use it for advertising, or use it to train AI models. It is not sent to AI or rank-tracking providers, except for a single keyword and page when you press Track or Battle next to it. Our staff look at it only with your permission, for security, or when the law requires it. When you disconnect Search Console, we delete the synced data, and the access token once none of your websites uses it; you can also remove access at myaccount.google.com/permissions.
+We use Search Console data only to show you reports about your own website inside SEOKaroAI and, when you ask for it, to prepare improvements to your pages. We do not sell it, use it for advertising, or use it to train AI models. It is not sent to AI or rank-tracking providers, except when you choose it: Track and Battle send that single keyword and page, and Fix with AI sends the address and numbers of the page you picked with up to 15 searches that show it. The AI provider processes this only to prepare your changes. Our staff look at it only with your permission, for security, or when the law requires it. When you disconnect Search Console, we delete the synced data, and the access token once none of your websites uses it; you can also remove access at myaccount.google.com/permissions. The numbers used for an AI fix stay in that fix report until you delete the website or your account.
 
 SEOKaroAI's use and transfer of information received from Google APIs to any other app will adhere to the [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), including the Limited Use requirements.
 

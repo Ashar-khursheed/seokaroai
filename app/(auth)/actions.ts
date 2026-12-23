@@ -1,5 +1,6 @@
 "use server";
 
+import { logActivity } from "@/lib/activity";
 import { redirect } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
@@ -58,6 +59,7 @@ export async function login(_: FormState, fd: FormData): Promise<FormState> {
   if (user.suspendedAt) return { error: "This account is suspended. Contact support." };
   if (isAdminEmail(email) && user.role !== "admin") await db().update(schema.users).set({ role: "admin" }).where(eq(schema.users.id, user.id));
   await createSession(user.id);
+  await logActivity(user.id, { icon: "KeyRound", title: "Signed in" });
   redirect(safeNext(fd.get("next")));
 }
 

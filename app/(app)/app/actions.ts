@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { and, count, eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { destroyOtherSessions, hashPassword, passwordProblem, rateLimit, requireUser, verifyPassword } from "@/lib/auth";
+import { logActivity } from "@/lib/activity";
 import { removeAccount } from "@/lib/gsc/google";
 import { unlinkProject } from "@/lib/gsc/sync";
 import { config, COUNTRIES, LANGUAGES, MODELS } from "@/lib/config";
@@ -43,6 +44,7 @@ export async function createProject(_: FormState, fd: FormData): Promise<FormSta
     nextAuditAt: new Date(Date.now() + 7 * DAY), createdAt: now, updatedAt: now,
   });
   const id = Number((res[0] as { insertId: number }).insertId);
+  await logActivity(user.id, { icon: "Globe", title: `Website added: ${name}`, link: `/app/projects/${id}`, projectId: id });
   // first quick audit right away (if allowed)
   if (!(await runBlocked(user, "quick"))) {
     await createRun({ userId: user.id, projectId: id, kind: "quick", title: `${name} · site audit`, input: { url, competitors, flows: [], model: "", budgetUsd: 0, maxPages: plan.limits.pagesPerAudit } });
@@ -67,6 +69,7 @@ export async function updateProject(_: FormState, fd: FormData): Promise<FormSta
     competitors: JSON.stringify(competitors), autoAudit, rankFrequency,
     nextAuditAt: autoAudit === "off" ? null : p.nextAuditAt ?? new Date(Date.now() + (autoAudit === "weekly" ? 7 : 30) * DAY),
   }).where(eq(schema.projects.id, p.id));
+  await logActivity(p.userId, { icon: "Settings", title: `Website settings saved: ${str(fd, "name", 120) || p.name}`, link: `/app/projects/${p.id}`, projectId: p.id });
   revalidatePath(`/app/projects/${p.id}`);
   return { ok: true, message: "Saved." };
 }
@@ -77,6 +80,7 @@ export async function deleteProject(fd: FormData) {
   if (p && p.userId === user.id) {
     await unlinkProject(p.id);
     await db().delete(schema.projects).where(eq(schema.projects.id, p.id));
+    await logActivity(user.id, { icon: "Trash2", title: `Website deleted: ${p.name}` });
   }
   redirect("/app");
 }
@@ -161,6 +165,7 @@ export async function addKeywords(_: FormState, fd: FormData): Promise<FormState
   const plan = effectivePlan(user);
   const { added, skipped } = await insertKeywords(user.id, p.id, str(fd, "keywords", 20000), plan.limits.keywords);
   revalidatePath(`/app/projects/${p.id}`);
+  if (added) await logActivity(p.userId, { icon: "Target", title: `${added} keyword${added === 1 ? "" : "s"} added to ${p.name}`, link: `/app/projects/${p.id}?tab=rankings`, projectId: p.id });
   if (!added && skipped) return { error: `No keywords added. They already exist, or you reached the ${plan.limits.keywords}-keyword limit of the ${plan.name} plan.` };
   return { ok: true, message: `Added ${added} keyword${added === 1 ? "" : "s"}${skipped ? ` (${skipped} skipped: duplicates or over your limit)` : ""}. First positions appear within a few minutes.` };
 }
@@ -169,7 +174,10 @@ export async function deleteKeyword(fd: FormData) {
   const user = await requireUser();
   const id = Number(fd.get("keywordId"));
   const [k] = await db().select().from(schema.keywords).where(eq(schema.keywords.id, id)).limit(1);
-  if (k && (k.userId === user.id || user.role === "admin")) await db().delete(schema.keywords).where(eq(schema.keywords.id, id));
+  if (k && (k.userId === user.id || user.role === "admin")) {
+    await db().delete(schema.keywords).where(eq(schema.keywords.id, id));
+    await logActivity(k.userId, { icon: "Trash2", title: `Keyword removed: “${k.keyword}”`, link: `/app/projects/${k.projectId}?tab=rankings`, projectId: k.projectId });
+  }
   revalidatePath(`/app/projects/${k?.projectId ?? ""}`);
 }
 
@@ -201,6 +209,7 @@ export async function changePassword(_: FormState, fd: FormData): Promise<FormSt
   if (problem) return { error: problem };
   await db().update(schema.users).set({ passwordHash: await hashPassword(next) }).where(eq(schema.users.id, user.id));
   await destroyOtherSessions(user.id);
+  await logActivity(user.id, { icon: "KeyRound", title: "Password changed. Other devices were signed out" });
   return { ok: true, message: "Password changed. Other devices were signed out." };
 }
 

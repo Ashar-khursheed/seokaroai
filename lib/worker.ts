@@ -2,7 +2,8 @@ import os from "node:os";
 import { and, asc, eq, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { config } from "@/lib/config";
-import { createRun, executeRun } from "@/lib/runs";
+import { createRun, executeRun, tellOwner } from "@/lib/runs";
+import { logActivity, pruneActivity } from "@/lib/activity";
 import { checkRank, rankTrackingAvailable } from "@/lib/engine/ranks";
 import { effectivePlan } from "@/lib/plans";
 import { aiAllowance, runBlocked } from "@/lib/usage";
@@ -38,8 +39,12 @@ export function startWorker() {
 /** Runs left 'running' by a dead process (no heartbeat for 3 minutes) are marked failed. */
 async function recoverStale() {
   const cutoff = new Date(Date.now() - 3 * 60_000);
-  await db().update(schema.runs).set({ status: "failed", error: "The server restarted while this run was in progress. It did not count against your allowance.", finishedAt: new Date() })
-    .where(and(eq(schema.runs.status, "running"), or(isNull(schema.runs.heartbeatAt), lt(schema.runs.heartbeatAt, cutoff))));
+  const stale = or(isNull(schema.runs.heartbeatAt), lt(schema.runs.heartbeatAt, cutoff));
+  for (const run of await db().select().from(schema.runs).where(and(eq(schema.runs.status, "running"), stale))) {
+    const res = await db().update(schema.runs).set({ status: "failed", error: "The server restarted while this run was in progress. It did not count against your allowance.", finishedAt: new Date() })
+      .where(and(eq(schema.runs.id, run.id), eq(schema.runs.status, "running"), stale));
+    if ((res[0] as { affectedRows?: number }).affectedRows === 1) await tellOwner(run, "failed", null, {}).catch((e) => console.error("[worker] tellOwner", e));
+  }
 }
 
 async function claimLoop() {
@@ -89,6 +94,7 @@ async function automations() {
     await rankChecks();
     await syncDue().catch((e) => console.error("[worker] search console", e));
     await weeklyDigest();
+    await pruneActivity();
   } finally {
     st.busyAuto = false;
   }
@@ -175,7 +181,9 @@ async function rankChecks() {
   }));
   for (const userId of checked) await budgetAlerts(userId).catch((e) => console.error("[worker] budgetAlerts", e));
   for (const [userId, m] of moves) {
-    if (!m.alerts || !m.list.length) continue;
+    const up = m.list.filter((x) => (x.to ?? 101) < (x.from ?? 101)).length;
+    await logActivity(userId, { icon: "TrendingUp", title: `Rankings moved: ${up} keyword${up === 1 ? "" : "s"} up, ${m.list.length - up} down`, link: "/app", notify: true });
+    if (!m.alerts) continue;
     const mail = rankAlertEmail(m.list, `${config.appUrl}/app`);
     await sendMail({ to: m.email, userId, kind: "rank_alert", ...mail });
   }

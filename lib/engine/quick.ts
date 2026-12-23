@@ -274,6 +274,8 @@ export async function runQuickAudit(url: string, dir: string, maxPages: number, 
     const r = await runScript("page_checks.py", ["--url", p, "--json"], 90);
     done++;
     if (done % 5 === 0 || done === pages.length) progress(`Checked ${done}/${pages.length} pages`);
+    // The checker answers {"error": …} for a page it could not open. That is a missing page, not a perfect one.
+    if (r.json?.error) return { url: p, data: null, error: String(r.json.error).replace(/^url_safety: /, "").slice(0, 200) };
     return { url: p, data: r.json, error: r.json ? undefined : (r.timedOut ? "Timed out" : r.stderr.split("\n").filter(Boolean).pop()?.slice(0, 200) ?? "Failed") };
   });
   save("pages.json", results);
@@ -282,7 +284,7 @@ export async function runQuickAudit(url: string, dir: string, maxPages: number, 
   const cats: Category[] = [
     onpage,
     psi ? interpretPerformance(psi.json, true) : interpretPerformance(null, !!gkey),
-    transport.json ? interpretSecurity(transport.json) : { key: "security", label: CATEGORY_LABELS.security, score: null, issues: [], facts: {}, note: "Security check could not run" },
+    transport.json && !(transport.json.error && Object.keys(transport.json).length <= 2) ? interpretSecurity(transport.json) : { key: "security", label: CATEGORY_LABELS.security, score: null, issues: [], facts: {}, note: "Security check could not run" },
     interpretIndexing(sitemap.json, agentic.json),
     agentic.json ? interpretAi(agentic.json) : { key: "ai_readiness", label: CATEGORY_LABELS.ai_readiness, score: null, issues: [], facts: {}, note: "AI readiness check could not run" },
   ];

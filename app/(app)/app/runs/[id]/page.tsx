@@ -5,7 +5,9 @@ import { ownedRun } from "@/lib/access";
 import { db, parseJson, schema } from "@/lib/db";
 import { runFolder } from "@/lib/files";
 import { ensureRunFiles } from "@/lib/run-files";
-import { AutoRefresh } from "@/components/client";
+import { runProgress } from "@/lib/run-status";
+import { Processing } from "@/components/processing";
+import { AutoRefresh, CancelRunButton } from "@/components/client";
 import { AuditView, type PrevAudit } from "@/components/report/audit-view";
 import { KeywordView } from "@/components/report/keyword-view";
 import { QuickView } from "@/components/report/quick-view";
@@ -38,7 +40,11 @@ export default async function RunPage({ params, searchParams }: { params: Promis
       prevAudit = { id: prev.id, score: prev.score, at: prev.finishedAt ?? prev.createdAt, categories: s.categories ?? [] };
     }
   }
-  const props = { run: found.run, dir, view, file };
+  const { run, user } = found;
+  const waiting = running ? (
+    <Processing id={id} kind={run.kind} name={run.title} initial={await runProgress(run)} email={!!user.emailRuns && user.id === run.userId}><CancelRunButton id={id} /></Processing>
+  ) : null;
+  const props = { run, dir, view, file, waiting, admin: user.role === "admin" };
   return (
     <>
       <AutoRefresh active={running} ms={20000} />

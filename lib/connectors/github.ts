@@ -79,4 +79,10 @@ export async function openPullRequest(cfg: Record<string, string>, token: string
   return pr.html_url;
 }
 
+/** When a pull request opened by us was merged, or null while it is open or closed without merging. */
+export async function pullRequestMergedAt(cfg: Record<string, string>, token: string, prUrl: string): Promise<string | null> {
+  const n = /\/pull\/(\d+)$/.exec(prUrl)?.[1];
+  return n ? (await gh(token, `${repoPath(cfg)}/pulls/${n}`)).merged_at ?? null : null;
+}
+
 export const relPath = (root: string, abs: string) => path.relative(root, abs).split(path.sep).join("/");

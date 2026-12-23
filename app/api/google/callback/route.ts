@@ -5,6 +5,7 @@ import { currentUser } from "@/lib/auth";
 import { config } from "@/lib/config";
 import { ownedProject } from "@/lib/queries";
 import { authUrl, connectAccount, listSites, matchSites } from "@/lib/gsc/google";
+import { logActivity } from "@/lib/activity";
 import { linkProject, startSync } from "@/lib/gsc/sync";
 
 export const runtime = "nodejs";
@@ -42,6 +43,7 @@ export async function GET(req: Request) {
     // One clear choice: link it. Otherwise the tab lists the options (or explains that none match).
     if (matches.length === 1 || matches[0] === `sc-domain:${p.domain}`) {
       await linkProject(p.id, accountId, matches[0]);
+      await logActivity(user.id, { icon: "SearchCheck", title: `Search Console connected to ${p.name}`, link: `/app/projects/${p.id}?tab=search`, projectId: p.id });
       startSync(p.id);
     }
     return back("");

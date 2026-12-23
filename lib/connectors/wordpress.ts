@@ -21,6 +21,23 @@ async function wp(cfg: Record<string, string>, secret: string, path: string, ini
 
 const strip = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 
+const FIELDS = "context=edit&status=publish&_fields=id,link,title,excerpt,content,yoast_head_json";
+
+const toItem = (type: string, it: any, bodyMax: number): ContentItem => ({
+  type: type.slice(0, -1), id: `${type.slice(0, -1)}:${it.id}`, label: strip(it.title?.raw ?? it.title?.rendered ?? "") || `#${it.id}`, url: it.link,
+  fields: {
+    title: it.title?.raw ?? "", excerpt: it.excerpt?.raw ?? "",
+    seo_title_current: it.yoast_head_json?.title ?? "", meta_description_current: it.yoast_head_json?.description ?? "",
+    body_text: strip(it.content?.raw ?? it.content?.rendered ?? "").slice(0, bodyMax),
+  },
+  editable: ["title", "excerpt"],
+});
+
+/** Host (without www) and path, so http/https, www and a trailing slash do not matter. */
+const pageKey = (url: string) => {
+  try { const u = new URL(url); return u.hostname.replace(/^www\./, "") + decodeURI(u.pathname).replace(/\/+$/, ""); } catch { return null; }
+};
+
 export const wordpress: CmsDriver = {
   kind: "wordpress",
   async test(cfg, secret) {
@@ -35,18 +52,8 @@ export const wordpress: CmsDriver = {
   async listContent(cfg, secret, limit) {
     const out: ContentItem[] = [];
     for (const type of ["pages", "posts"]) {
-      const items: any[] = await wp(cfg, secret, `/${type}?per_page=${Math.min(limit, 50)}&context=edit&status=publish&_fields=id,link,title,excerpt,content,yoast_head_json`);
-      for (const it of items) {
-        out.push({
-          type: type.slice(0, -1), id: `${type.slice(0, -1)}:${it.id}`, label: strip(it.title?.raw ?? it.title?.rendered ?? "") || `#${it.id}`, url: it.link,
-          fields: {
-            title: it.title?.raw ?? "", excerpt: it.excerpt?.raw ?? "",
-            seo_title_current: it.yoast_head_json?.title ?? "", meta_description_current: it.yoast_head_json?.description ?? "",
-            body_text: strip(it.content?.raw ?? it.content?.rendered ?? "").slice(0, 1500),
-          },
-          editable: ["title", "excerpt"],
-        });
-      }
+      const items: any[] = await wp(cfg, secret, `/${type}?per_page=${Math.min(limit, 50)}&${FIELDS}`);
+      for (const it of items) out.push(toItem(type, it, 1500));
     }
     const media: any[] = await wp(cfg, secret, `/media?per_page=${Math.min(limit, 100)}&context=edit&media_type=image&_fields=id,source_url,alt_text,title,post`);
     for (const m of media) {
@@ -56,6 +63,19 @@ export const wordpress: CmsDriver = {
       });
     }
     return out;
+  },
+  async findByUrl(cfg, secret, url) {
+    const key = pageKey(url);
+    if (!key) return null;
+    const slug = key.includes("/") ? key.split("/").pop()! : "";
+    for (const type of ["pages", "posts"]) {
+      // The home page has no slug in its address: look for it among the pages.
+      if (!slug && type === "posts") break;
+      const items: any[] = await wp(cfg, secret, `/${type}?${slug ? `slug=${encodeURIComponent(slug)}` : "per_page=100"}&${FIELDS}`);
+      const hit = items.find((it) => pageKey(it.link) === key);
+      if (hit) return toItem(type, hit, 8000);
+    }
+    return null;
   },
   async apply(cfg, secret, resourceId, field, value) {
     const [type, id] = resourceId.split(":");

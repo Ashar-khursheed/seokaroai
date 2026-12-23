@@ -299,6 +299,18 @@ export const gscReports = mysqlTable(
   (t) => [primaryKey({ columns: [t.projectId, t.rangeKey] })],
 );
 
+export const activity = mysqlTable("activity", {
+  id: id(),
+  userId: fk("user_id").notNull(),
+  projectId: fk("project_id"),
+  icon: varchar("icon", { length: 30 }).notNull(),
+  title: varchar("title", { length: 300 }).notNull(),
+  link: varchar("link", { length: 300 }),
+  notify: tinyint("notify").notNull().default(0),
+  readAt: dt("read_at"),
+  createdAt: dt("created_at").notNull(),
+});
+
 export type GscLink = typeof gscLinks.$inferSelect;
 export type Connector = typeof connectors.$inferSelect;
 export type FixChange = typeof fixChanges.$inferSelect;

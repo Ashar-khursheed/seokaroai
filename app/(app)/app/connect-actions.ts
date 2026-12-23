@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { and, eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
+import { logActivity } from "@/lib/activity";
 import { rateLimit, requireUser } from "@/lib/auth";
 import { encrypt } from "@/lib/crypto";
 import { normalizeUrl, publicUrlProblem } from "@/lib/url-safety";
@@ -81,6 +82,7 @@ export async function saveConnector(_: FormState, fd: FormData): Promise<FormSta
   }
   const [c] = await db().select().from(schema.connectors).where(eq(schema.connectors.id, id)).limit(1);
   const t = await testConnector(c);
+  if (t.ok) await logActivity(p.userId, { icon: "Plug", title: `${finalName} connected to ${p.name}`, link: `/app/projects/${p.id}?tab=fix`, projectId: p.id });
   revalidatePath(`/app/projects/${p.id}`);
   return t.ok ? { ok: true, message: `Connected. ${t.message}` } : { error: `Saved, but the connection test failed: ${t.message}` };
 }
@@ -95,7 +97,10 @@ export async function retestConnector(fd: FormData) {
 export async function deleteConnector(fd: FormData) {
   const user = await requireUser();
   const c = await ownedConnector(user, Number(fd.get("connectorId")));
-  if (c) await db().delete(schema.connectors).where(eq(schema.connectors.id, c.id));
+  if (c) {
+    await db().delete(schema.connectors).where(eq(schema.connectors.id, c.id));
+    await logActivity(c.userId, { icon: "Trash2", title: `Connection removed: ${c.name}`, link: `/app/projects/${c.projectId}?tab=fix`, projectId: c.projectId });
+  }
   revalidatePath(`/app/projects/${c?.projectId ?? ""}`);
 }
 

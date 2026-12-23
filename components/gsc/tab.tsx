@@ -13,6 +13,8 @@ import { Icon } from "@/components/icons";
 import { Card, timeAgo } from "@/components/ui";
 import { addKeywords } from "@/app/(app)/app/actions";
 import { disconnectGsc, inspectUrl, linkSite, syncGsc } from "@/app/(app)/app/gsc-actions";
+import { buildFocus, type Problem } from "@/lib/gsc/fix";
+import { FixHistory, FixPanel } from "./fix";
 import { InspectForm, RowsTable, TrendCard } from "./client";
 import { ClickChange, fmtDayYear, num, pagePath, PosChange } from "./format";
 
@@ -146,7 +148,10 @@ async function View(v: ViewProps) {
   catch (e) { return <Card><p className="text-[14px]">This period could not be read from Google. {(e as Error).message}</p></Card>; }
 
   if (view === "overview") return <Overview {...v} report={report} />;
-  if (view === "opportunities") return <Opportunities report={report} href={href} p={p} />;
+  if (view === "opportunities") {
+    if (sp.fix && sp.page && v.isOwner) return <FixPanel p={p} focus={buildFocus(report, range, sp.fix, sp.page, sp.q)} back={href({})} period={{ range: sp.range, from: sp.from, to: sp.to, compare: sp.compare }} />;
+    return <Opportunities report={report} href={href} p={p} isOwner={v.isOwner} />;
+  }
   if (view === "audience") {
     const names = new Intl.DisplayNames(["en"], { type: "region" });
     return (
@@ -244,11 +249,11 @@ function Overview({ p, range, daily, report, href }: ViewProps & { report: Repor
   );
 }
 
-function MiniTable({ rows, head, href, page = false, empty = "No data for this period." }: { rows: Row[]; head: string; href?: (r: Row) => string; page?: boolean; empty?: string }) {
+function MiniTable({ rows, head, href, page = false, empty = "No data for this period.", action }: { rows: Row[]; head: string; href?: (r: Row) => string; page?: boolean; empty?: string; action?: (r: Row) => React.ReactNode }) {
   if (!rows.length) return <p className="muted text-[14px]">{empty}</p>;
   return (
     <div className="table-wrap"><table className="w-full min-w-[460px] text-[13.5px]">
-      <thead><tr className="muted border-b line text-left text-[12px]"><th className="py-2 font-medium">{head}</th><th className="text-right font-medium" colSpan={2}>Clicks</th><th className="text-right font-medium" colSpan={2}>Impressions</th><th className="text-right font-medium" colSpan={2}>Position</th></tr></thead>
+      <thead><tr className="muted border-b line text-left text-[12px]"><th className="py-2 font-medium">{head}</th><th className="text-right font-medium" colSpan={2}>Clicks</th><th className="text-right font-medium" colSpan={2}>Impressions</th><th className="text-right font-medium" colSpan={2}>Position</th>{action && <th />}</tr></thead>
       <tbody>{rows.map((r) => {
         const name = page ? pagePath(r.k) : r.k;
         return (
@@ -257,6 +262,7 @@ function MiniTable({ rows, head, href, page = false, empty = "No data for this p
             <td className="text-right tabular-nums">{num(r.c)}</td><td className="pl-1.5 text-right"><ClickChange now={r.c} before={r.pc} /></td>
             <td className="pl-3 text-right tabular-nums">{num(r.i)}</td><td className="pl-1.5 text-right"><ClickChange now={r.i} before={r.pi} /></td>
             <td className="pl-3 text-right tabular-nums">{r.p?.toFixed(1) ?? "–"}</td><td className="pl-1.5 text-right"><PosChange now={r.p} before={r.pp} /></td>
+            {action && <td className="py-1.5 pl-3 text-right">{action(r)}</td>}
           </tr>
         );
       })}</tbody>
@@ -290,19 +296,24 @@ function Drill({ title, back, backLabel, row, head, pairs, show, href }: { title
   );
 }
 
-function Opportunities({ report, href, p }: { report: Report; href: (x: Params) => string; p: Project }) {
+/** The page to keep when several rank for one keyword: most clicks first, then the better position. */
+const strongest = (pages: Pair[]) => [...pages].sort((a, b) => b.c - a.c || a.p - b.p)[0];
+
+function Opportunities({ report, href, p, isOwner }: { report: Report; href: (x: Params) => string; p: Project; isOwner: boolean }) {
   const ins = insights(report);
   const best = new Map<string, string>();
   for (const x of report.pairs) if (!best.has(x.q)) best.set(x.q, x.u);
   const battle = (r: Row) => `/app/battles/new?projectId=${p.id}&keyword=${encodeURIComponent(r.k)}&targetUrl=${encodeURIComponent(best.get(r.k) ?? p.url)}`;
-  const list = (rows: Row[]) => (
-    <div className="table-wrap"><table className="w-full min-w-[640px] text-[13.5px]">
+  const fix = (problem: Problem, page?: string, q?: string) => isOwner && page
+    ? <Link prefetch={false} href={href({ fix: problem, page, q })} className="btn btn-brand !px-2 !py-1 text-[12px]"><Icon name="WandSparkles" size={13} />Fix with AI</Link> : null;
+  const list = (rows: Row[], problem: Problem) => (
+    <div className="table-wrap"><table className="w-full min-w-[760px] text-[13.5px]">
       <thead><tr className="muted border-b line text-left text-[12px]"><th className="py-2 font-medium">Keyword</th><th className="font-medium">Page</th><th className="text-right font-medium">Impressions</th><th className="text-right font-medium">CTR</th><th className="text-right font-medium">Position</th><th /></tr></thead>
       <tbody>{rows.map((r) => (
         <tr key={r.k} className="border-b line last:border-0"><td className="max-w-[220px] truncate py-2.5 pr-3 font-medium" title={r.k}>{r.k}</td>
           <td className="muted max-w-[200px] truncate pr-3">{best.has(r.k) ? <Link prefetch={false} href={href({ view: "pages", page: best.get(r.k) })} className="hover:text-brand-500">{pagePath(best.get(r.k)!)}</Link> : "–"}</td>
           <td className="text-right tabular-nums">{num(r.i)}</td><td className="text-right tabular-nums">{pct(r.c / r.i)}</td><td className="text-right tabular-nums">{r.p!.toFixed(1)}</td>
-          <td className="pl-3 text-right"><Link prefetch={false} href={battle(r)} className="btn !px-2 !py-1 text-[12px]"><Icon name="Swords" size={13} />Battle</Link></td></tr>
+          <td className="pl-3"><div className="flex justify-end gap-1.5"><Link prefetch={false} href={battle(r)} className="btn !px-2 !py-1 text-[12px]"><Icon name="Swords" size={13} />Battle</Link>{fix(problem, best.get(r.k), r.k)}</div></td></tr>
       ))}</tbody></table></div>
   );
   const block = (title: string, text: string, n: number, empty: string, body: React.ReactNode) => (
@@ -310,15 +321,17 @@ function Opportunities({ report, href, p }: { report: Report; href: (x: Params) 
   );
   return (
     <div className="space-y-4">
-      {block("Close to the top", "These keywords rank between 4 and 20, so a small improvement can bring real clicks. Improve the page's answer to the search, and link to it from your stronger pages.", ins.strikingDistance.length, "No keyword ranks between 4 and 20 with at least 10 impressions in this period.", list(ins.strikingDistance))}
-      {block("Seen but not clicked", `On page one, but clicked less than half as often as your other page-one keywords (${pct(ins.pageOneCtr)}). Rewrite the title and description so they match the search.`, ins.lowCtr.length, "No page-one keyword with at least 50 impressions gets unusually few clicks.", list(ins.lowCtr))}
+      <FixHistory projectId={p.id} />
+      {block("Close to the top", "These keywords rank between 4 and 20, so a small improvement can bring real clicks. Improve the page's answer to the search, and link to it from your stronger pages.", ins.strikingDistance.length, "No keyword ranks between 4 and 20 with at least 10 impressions in this period.", list(ins.strikingDistance, "close"))}
+      {block("Seen but not clicked", `On page one, but clicked less than half as often as your other page-one keywords (${pct(ins.pageOneCtr)}). Rewrite the title and description so they match the search.`, ins.lowCtr.length, "No page-one keyword with at least 50 impressions gets unusually few clicks.", list(ins.lowCtr, "ctr"))}
       {block("Pages competing with each other", "Google shows more than one of your pages for the same keyword. If they cover the same topic, merge them or point one at the other, so one strong page ranks.", ins.conflicts.length, "No keyword has two of your pages sharing its impressions.", (
         <ul className="space-y-4">{ins.conflicts.map((c) => (
           <li key={c.query}><div className="text-[14px] font-medium">{c.query}</div>
-            <ul className="mt-1 space-y-1 text-[13px]">{c.pages.map((x) => <li key={x.u} className="flex flex-wrap gap-x-3"><Link prefetch={false} href={href({ view: "pages", page: x.u })} className="min-w-0 break-all text-brand-600 hover:underline">{pagePath(x.u)}</Link><span className="muted tabular-nums">{num(x.i)} impressions · position {x.p.toFixed(1)}</span></li>)}</ul></li>
+            <ul className="mt-1 space-y-1 text-[13px]">{c.pages.map((x) => <li key={x.u} className="flex flex-wrap gap-x-3"><Link prefetch={false} href={href({ view: "pages", page: x.u })} className="min-w-0 break-all text-brand-600 hover:underline">{pagePath(x.u)}</Link><span className="muted tabular-nums">{num(x.i)} impressions · position {x.p.toFixed(1)}</span></li>)}</ul>
+            <p className="mt-1.5 text-[13px]"><b>Suggested page to keep:</b> {pagePath(strongest(c.pages).u)}. It {strongest(c.pages).c ? "gets the most clicks" : "ranks best"} for this keyword. If the pages answer different questions, keep them all and make their titles clearly different.</p></li>
         ))}</ul>
       ))}
-      {block("Pages losing ground", "These pages lost a good part of their clicks or impressions compared with the earlier period. Check whether the content is out of date, and look for changes made to them recently.", ins.decliningPages.length, "No page lost a large share of its clicks or impressions.", <MiniTable head="Page" page rows={ins.decliningPages} href={(r) => href({ view: "pages", page: r.k })} />)}
+      {block("Pages losing ground", "These pages lost a good part of their clicks or impressions compared with the earlier period. Check whether the content is out of date, and look for changes made to them recently.", ins.decliningPages.length, "No page lost a large share of its clicks or impressions.", <MiniTable head="Page" page rows={ins.decliningPages} href={(r) => href({ view: "pages", page: r.k })} action={isOwner ? (r) => fix("drop", r.k) : undefined} />)}
     </div>
   );
 }
