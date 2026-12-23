@@ -1,4 +1,4 @@
-import type { CmsDriver, ContentItem } from "./types";
+import { EDITED, sameBody, type CmsDriver, type ContentItem } from "./types";
 
 /**
  * Shopify Admin REST API with a custom-app Admin API access token
@@ -38,7 +38,7 @@ async function toItem(cfg: Record<string, string>, token: string, p: any, bodyMa
   return {
     type: "product", id: `product:${p.id}`, label: p.title, url: `https://${cfg.shop}/products/${p.handle}`,
     fields: { title: p.title ?? "", seo_title: seoTitle, seo_description: seoDesc, body_text: strip(p.body_html).slice(0, bodyMax) },
-    editable: ["title", "seo_title", "seo_description"],
+    editable: ["title", "seo_title", "seo_description"], html: p.body_html ?? "",
   };
 }
 
@@ -73,7 +73,7 @@ export const shopify: CmsDriver = {
     const d = await shop(cfg, token, `/products.json?handle=${encodeURIComponent(decodeURIComponent(handle))}&fields=id,title,handle,body_html`);
     return d.products?.[0] ? toItem(cfg, token, d.products[0], 8000) : null;
   },
-  async apply(cfg, token, resourceId, field, value) {
+  async apply(cfg, token, resourceId, field, value, expect) {
     const parts = resourceId.split(":");
     if (!parts.slice(1).every((x) => /^\d+$/.test(x))) throw new Error("bad id");
     if (parts[0] === "product") {
@@ -82,6 +82,11 @@ export const shopify: CmsDriver = {
       if (field === "title") body.title = value;
       else if (field === "seo_title") body.metafields_global_title_tag = value;
       else if (field === "seo_description") body.metafields_global_description_tag = value;
+      else if (field === "content") {
+        const now = await shop(cfg, token, `/products/${id}.json?fields=id,body_html`);
+        if (expect == null || !sameBody(now?.product?.body_html ?? "", expect)) throw new Error(EDITED);
+        body.body_html = value;
+      }
       else throw new Error(`Field ${field} cannot be changed on products`);
       await shop(cfg, token, `/products/${id}.json`, { method: "PUT", body: JSON.stringify({ product: body }) });
       return;

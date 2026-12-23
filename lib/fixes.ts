@@ -12,6 +12,8 @@ import type { ContentItem } from "@/lib/connectors/types";
 import type { Run, User } from "@/lib/db/schema";
 import { logActivity } from "@/lib/activity";
 import { focusText, type GscFocus } from "@/lib/gsc/fix";
+import { indexFocusText, type IndexFocus } from "@/lib/gsc/indexing";
+import { proposeIndexFixes } from "@/lib/gsc/index-cms";
 
 export interface FixInput {
   projectId: number;
@@ -20,6 +22,8 @@ export interface FixInput {
   instructions?: string;
   /** Set when the fix was started from the Search Console tab: it works on this one page instead of audit findings. */
   gsc?: GscFocus;
+  /** Set when the fix was started from the Indexing view: it works on these pages and one problem. */
+  index?: IndexFocus;
 }
 
 type Emit = (text: string, kind?: "info" | "tool" | "text" | "error") => void;
@@ -27,6 +31,7 @@ type Emit = (text: string, kind?: "info" | "tool" | "text" | "error") => void;
 // ------------------------------------------------------------------ findings from earlier audits
 export async function findingsFor(input: FixInput): Promise<{ text: string; from: string | null }> {
   if (input.gsc) return { text: focusText(input.gsc), from: null };
+  if (input.index) return { text: indexFocusText(input.index), from: null };
   let runId = input.sourceRunId ?? null;
   if (!runId) {
     const [r] = await db().select({ id: schema.runs.id }).from(schema.runs)
@@ -65,6 +70,7 @@ export async function proposeCmsFixes(run: Run, input: FixInput, emit: Emit): Pr
   const driver = CMS[c.kind];
   const { cfg, secret } = connectorCreds(c);
   emit(`Reading content from ${c.name}`, "tool");
+  if (input.index) return proposeIndexFixes(run, c, input.index, input.instructions ?? "", emit);
   let items: ContentItem[];
   if (input.gsc) {
     const item = await driver.findByUrl(cfg, secret, input.gsc.page);
@@ -126,7 +132,7 @@ export async function codeFixPrompt(run: Run, dir: string): Promise<string> {
   return `You are fixing SEO issues directly in the source code of the website ${p?.url ?? ""}, unattended.
 The code is in ./workspace. Edit ONLY files inside ./workspace. ./original is a read-only reference copy: never edit it.
 
-## ${input.gsc ? "Your task" : "Audit findings to fix"}
+## ${input.gsc || input.index ? "Your task" : "Audit findings to fix"}
 ${findings}
 
 ## Owner instructions
@@ -135,7 +141,9 @@ ${input.instructions || "(none)"}
 ## How to work
 1. Detect the stack (Next.js, Nuxt, Astro, WordPress theme, Shopify Liquid theme, Laravel/Blade, static HTML, ...) and where
    titles, meta tags, canonicals, robots, sitemap, structured data and images are produced.
-2. ${input.gsc ? `Find the file or content that produces ${JSON.stringify(input.gsc.page)} and improve only that page: its title, meta description,
+2. ${input.index ? `Work only on the pages and the problem named in the task. Google's data can be older than the live check: when both disagree, trust
+   live_now and the code. Change the narrowest thing that works: one page's data or one rule, never a site-wide switch. Never open private
+   or duplicate pages to Google. If a page's text lives in a database and not in this code, leave it and say so in the summary.` : input.gsc ? `Find the file or content that produces ${JSON.stringify(input.gsc.page)} and improve only that page: its title, meta description,
    headings and text, plus a few internal links to it from closely related pages. If one template produces many pages, change the
    data for this page, never the template for all of them. If the text lives in a database and not in this code, change nothing and say
    so in the summary.` : `Fix what the findings ask for, in the way that stack expects: titles and meta descriptions, canonical tags, noindex on
@@ -219,7 +227,7 @@ export async function applyChanges(user: User, runId: string, ids: number[]): Pr
   if (CMS[conn.kind]) {
     let applied = 0, failed = 0;
     for (const c of changes) {
-      try { await CMS[conn.kind].apply(cfg, secret, c.resourceId, c.field, c.newValue ?? ""); await mark(c.id, "applied"); applied++; }
+      try { await CMS[conn.kind].apply(cfg, secret, c.resourceId, c.field, c.newValue ?? "", c.oldValue ?? ""); await mark(c.id, "applied"); applied++; }
       catch (e) { await mark(c.id, "failed", String((e as Error).message).slice(0, 500)); failed++; }
     }
     await logChanges(run, applied, "applied");
@@ -253,7 +261,7 @@ export async function revertChange(user: User, changeId: number): Promise<string
   const { cfg, secret } = connectorCreds(conn);
   try {
     if (conn.kind === "local") return "Undo changes in a computer folder from your browser.";
-    if (CMS[conn.kind]) await CMS[conn.kind].apply(cfg, secret, c.resourceId, c.field, c.oldValue ?? "");
+    if (CMS[conn.kind]) await CMS[conn.kind].apply(cfg, secret, c.resourceId, c.field, c.oldValue ?? "", c.newValue ?? "");
     else if (conn.kind === "folder") applyToFolder(cfg, [{ path: c.resourceId, content: c.oldValue }], path.join(runFolder(c.runId), "backup-undo"));
     else return "Close the pull request on GitHub to discard code changes.";
   } catch (e) {

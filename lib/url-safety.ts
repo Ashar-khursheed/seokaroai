@@ -19,6 +19,8 @@ function privateV6(ip: string): boolean {
   return s === "::" || s === "::1" || s.startsWith("fc") || s.startsWith("fd") || s.startsWith("fe8") || s.startsWith("fe9") || s.startsWith("fea") || s.startsWith("feb") || s.startsWith("ff");
 }
 
+export const privateIp = (ip: string) => (net.isIPv4(ip) ? privateV4(ip) : privateV6(ip));
+
 export function normalizeUrl(input: unknown): string | null {
   let s = String(input ?? "").trim();
   if (!s || s.length > 500) return null;
@@ -43,12 +45,11 @@ export async function publicUrlProblem(url: string): Promise<string | null> {
   } catch {
     return "That is not a valid URL.";
   }
-  const check = (ip: string) => (net.isIPv4(ip) ? privateV4(ip) : privateV6(ip));
-  if (net.isIP(host)) return check(host) ? "Private or local addresses cannot be audited." : null;
+  if (net.isIP(host)) return privateIp(host) ? "Private or local addresses cannot be audited." : null;
   try {
     const addrs = await dns.lookup(host, { all: true });
     if (!addrs.length) return "That domain does not resolve.";
-    if (addrs.some((a) => check(a.address))) return "That domain points to a private or local address.";
+    if (addrs.some((a) => privateIp(a.address))) return "That domain points to a private or local address.";
     return null;
   } catch {
     return "That domain does not resolve. Check the spelling.";

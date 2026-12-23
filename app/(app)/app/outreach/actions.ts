@@ -27,16 +27,13 @@ export async function findOutreachOpportunities(_: FormState, fd: FormData): Pro
   try {
     const r = await discoverOutreach(project, user.id, topic, platform);
     revalidatePath("/app/outreach");
-    if (r.needsKeyword) {
-      return { error: "Enter a niche or problem keyword (e.g. “ai chatbot”, “seo audit tool”, “shopify seo”) to find real Reddit & Quora posts." };
-    }
-    if (r.added > 0) {
-      return { ok: true, message: `Found ${r.added} real discussion${r.added === 1 ? "" : "s"} for “${r.query}” (${project.name}).` };
-    }
-    if (r.alreadySaved > 0) {
-      return { ok: true, message: `All ${r.alreadySaved} matching post${r.alreadySaved === 1 ? "" : "s"} for “${r.query}” are already in ${project.name}’s list below.` };
-    }
-    return { error: `No real Reddit/Quora posts found for “${r.query}”. Try a niche/problem keyword people actually ask about (e.g. “ai chatbot”, “customer support bot”, “seo audit”).` };
+    const names = r.keywords.map((k) => `“${k}”`).join(", ");
+    const down = r.down.map((x) => (x === "reddit" ? "Reddit" : "Quora")).join(" and ");
+    if (!names) return { error: "Enter a keyword people ask about, or track keywords on this website first." };
+    if (r.added > 0) return { ok: true, message: `Found ${r.added} new discussion${r.added === 1 ? "" : "s"} for ${names}.${r.alreadySaved ? ` ${r.alreadySaved} more were already in your list.` : ""}${down ? ` ${down} could not be searched right now; try again later for more.` : ""}` };
+    if (down) return { error: `${down} could not be searched right now. This is a problem on our side, not with your keyword. Please try again in a few minutes.` };
+    if (r.alreadySaved > 0) return { ok: true, message: `Nothing new for ${names}: all ${r.alreadySaved} matching discussions are already in your list below.` };
+    return { error: `No discussions found for ${names}. Try fewer words, or the question your customers ask (for example “chatbot for website”).` };
   } catch (e) {
     return { error: String((e as Error)?.message ?? e).slice(0, 300) };
   }

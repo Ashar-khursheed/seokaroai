@@ -1,242 +1,147 @@
-import { and, eq, like, or } from "drizzle-orm";
-import { db, schema } from "@/lib/db";
+import crypto from "node:crypto";
+import { and, eq, like, lt } from "drizzle-orm";
+import { db, parseJson, schema } from "@/lib/db";
 import type { OutreachItem, Project } from "@/lib/db/schema";
 import { ensureAddonTables } from "@/lib/addons";
 import { complete } from "@/lib/ai/complete";
-import { serpSearch } from "@/lib/engine/ranks";
-
-interface DiscoveredThread {
-  platform: "reddit" | "quora";
-  title: string;
-  url: string;
-  community: string;
-  snippet: string;
-}
-
-const REAL_REDDIT_POST_RE = /reddit\.com\/r\/([^/?#]+)\/comments\/([a-z0-9]+)/i;
-const BAD_QUORA_PATH_RE = /quora\.com\/(search|topic|profile|spaces|about|careers|terms|privacy)\b/i;
-
-function extractSubreddit(url: string): string {
-  const m = url.match(/reddit\.com\/r\/([^/?#]+)/i);
-  return m ? `r/${m[1]}` : "Reddit";
-}
-
-function decodeXml(s: string): string {
-  return s
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-/** 1. Real Reddit posts via DataForSEO Google SERP (never IP-blocked on Hostinger). */
-async function searchRedditViaSerp(query: string, country: string, language: string): Promise<DiscoveredThread[]> {
-  const items = await serpSearch(`site:reddit.com/r/ "${query}"`, country, language, 20);
-  let hits = items.filter((r) => REAL_REDDIT_POST_RE.test(r.url));
-  if (hits.length < 3) {
-    const broader = await serpSearch(`site:reddit.com/r/ ${query}`, country, language, 20);
-    const seen = new Set(hits.map((h) => h.url));
-    for (const r of broader) {
-      if (REAL_REDDIT_POST_RE.test(r.url) && !seen.has(r.url)) {
-        seen.add(r.url);
-        hits.push(r);
-      }
-    }
-  }
-  return hits.slice(0, 8).map((r) => ({
-    platform: "reddit" as const,
-    title: String(r.title || r.url)
-      .replace(/\s*:\s*r\/[a-z0-9_]+\s*$/i, "")
-      .replace(/\s*-\s*Reddit$/i, "")
-      .trim()
-      .slice(0, 290),
-    url: r.url.slice(0, 690),
-    community: extractSubreddit(r.url),
-    snippet: (r.description || `Google #${r.position} Reddit thread for “${query}”.`).slice(0, 500),
-  }));
-}
-
-/** 2. Real Reddit posts via PullPush public Reddit submission index (works from datacenter IPs). */
-async function searchRedditViaPullPush(query: string): Promise<DiscoveredThread[]> {
-  try {
-    const res = await fetch(
-      `https://api.pullpush.io/reddit/search/submission/?q=${encodeURIComponent(query)}&size=10&sort=desc&sort_type=created_utc`,
-      {
-        headers: { "User-Agent": "SEOKaroAI/2.0 (+https://seokaroai.com)" },
-        signal: AbortSignal.timeout(10_000),
-      },
-    );
-    if (!res.ok) return [];
-    const data = await res.json();
-    const rows = (data?.data ?? []) as any[];
-    return rows
-      .filter((d) => d && d.title && d.permalink && !d.over_18 && !d.removed_by_category)
-      .slice(0, 8)
-      .map((d) => {
-        const body = String(d.selftext ?? "").replace(/\s+/g, " ").trim();
-        const stats = [
-          typeof d.score === "number" ? `${d.score} upvotes` : "",
-          typeof d.num_comments === "number" ? `${d.num_comments} comments` : "",
-        ].filter(Boolean).join(" · ");
-        return {
-          platform: "reddit" as const,
-          title: String(d.title).slice(0, 290),
-          url: `https://www.reddit.com${String(d.permalink)}`.slice(0, 690),
-          community: d.subreddit ? `r/${d.subreddit}` : "Reddit",
-          snippet: [stats ? `[${stats}]` : "", body.slice(0, 420)].filter(Boolean).join(" "),
-        };
-      });
-  } catch {
-    return [];
-  }
-}
-
-/** 3. Real Reddit posts via Atom/RSS + JSON fallback. */
-async function searchRedditDirect(query: string): Promise<DiscoveredThread[]> {
-  try {
-    const res = await fetch(
-      `https://www.reddit.com/search.rss?q=${encodeURIComponent(query)}&sort=relevance&t=month&limit=10`,
-      {
-        headers: {
-          "User-Agent": "Mozilla/5.0 (compatible; SEOKaroAI/2.0; +https://seokaroai.com)",
-          Accept: "application/atom+xml, application/xml, text/xml",
-        },
-        signal: AbortSignal.timeout(8_000),
-      },
-    );
-    if (res.ok) {
-      const xml = await res.text();
-      const entries = xml.match(/<entry>[\s\S]*?<\/entry>/gi) ?? [];
-      const out: DiscoveredThread[] = [];
-      for (const entry of entries.slice(0, 8)) {
-        const titleM = entry.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
-        const linkM = entry.match(/<link[^>]+href="([^"]+)"/i);
-        const contentM = entry.match(/<content[^>]*>([\s\S]*?)<\/content>/i);
-        if (!titleM || !linkM) continue;
-        const url = decodeXml(linkM[1]).slice(0, 690);
-        if (!REAL_REDDIT_POST_RE.test(url)) continue;
-        out.push({
-          platform: "reddit",
-          title: decodeXml(titleM[1]).slice(0, 290),
-          url,
-          community: extractSubreddit(url),
-          snippet: contentM ? decodeXml(contentM[1]).slice(0, 420) : "",
-        });
-      }
-      if (out.length) return out;
-    }
-  } catch { /* ignore */ }
-  return [];
-}
-
-async function searchReddit(query: string, country: string, language: string): Promise<DiscoveredThread[]> {
-  const [serp, pullpush] = await Promise.all([
-    searchRedditViaSerp(query, country, language),
-    searchRedditViaPullPush(query),
-  ]);
-  const combined: DiscoveredThread[] = [];
-  const seen = new Set<string>();
-  for (const item of [...serp, ...pullpush]) {
-    if (!REAL_REDDIT_POST_RE.test(item.url) || seen.has(item.url)) continue;
-    seen.add(item.url);
-    combined.push(item);
-  }
-  if (combined.length) return combined.slice(0, 8);
-  return searchRedditDirect(query);
-}
-
-/** Real Quora question threads via DataForSEO Google SERP — never fake search-page links. */
-async function searchQuora(query: string, country: string, language: string): Promise<DiscoveredThread[]> {
-  const items = await serpSearch(`site:quora.com ${query}`, country, language, 20);
-  const hits = items.filter((r) => /quora\.com\/[^/?#]+/i.test(r.url) && !BAD_QUORA_PATH_RE.test(r.url));
-  return hits.slice(0, 6).map((r) => ({
-    platform: "quora" as const,
-    title: String(r.title || r.url).replace(/\s*-\s*Quora$/i, "").trim().slice(0, 290),
-    url: r.url.slice(0, 690),
-    community: "Quora",
-    snippet: (r.description || `Google #${r.position} Quora question for “${query}”.`).slice(0, 500),
-  }));
-}
+import { rankTrackingAvailable, serpSearch } from "@/lib/engine/ranks";
+import { findThreadsWithAi } from "@/lib/ai/thread-search";
 
 /**
- * Find real Reddit posts & Quora questions for a keyword and save new ones to DB.
- * Never inserts fake search-page links.
+ * Finds real Reddit posts and Quora questions for a keyword. Google (DataForSEO) and the free Reddit
+ * searches run first; OpenAI's web search fills up what they miss. A source that fails is reported, never
+ * shown as "nothing found". Results are kept for a day, so repeating a search costs nothing.
  */
-export async function discoverOutreach(
-  project: Project,
-  userId: number,
-  topicOverride?: string,
-  platformFilter: "all" | "reddit" | "quora" = "all",
-) {
+
+export type Platform = "reddit" | "quora";
+export interface Thread { platform: Platform; title: string; url: string; community: string; snippet: string }
+
+const PER_KEYWORD = 10;
+/** Below this many results on a platform the paid AI search helps out. */
+const ENOUGH = 5;
+const DAY = 864e5;
+
+// ------------------------------------------------------------------ addresses
+/** One address per thread, whatever language, comment or tracking part it came with. Null when it is not a post or question. */
+export function threadUrl(raw: string): { platform: Platform; url: string; community: string; key: string } | null {
+  let u: URL;
+  try { u = new URL(raw); } catch { return null; }
+  const host = u.hostname.toLowerCase();
+  if (host === "reddit.com" || host.endsWith(".reddit.com")) {
+    const m = /^\/r\/([\w-]+)\/comments\/([a-z0-9]+)(?:\/([^/]+))?/i.exec(u.pathname);
+    return m && { platform: "reddit", url: `https://www.reddit.com/r/${m[1]}/comments/${m[2]}/${m[3] ? `${m[3]}/` : ""}`.slice(0, 690), community: `r/${m[1]}`, key: `reddit:${m[2].toLowerCase()}` };
+  }
+  if (host === "quora.com" || /^([a-z]{2}|www)\.quora\.com$/.test(host)) {
+    const slug = u.pathname.replace(/^\/unanswered\//, "/").split("/")[1] ?? "";
+    // Questions are sentences; profiles, topics and help pages are not.
+    if (/^(profile|topic|search|spaces?|about|careers|contact|press|login|answer)$/i.test(slug) || slug.split("-").length < 3) return null;
+    return { platform: "quora", url: `https://${host === "quora.com" ? "www.quora.com" : host}/${slug}`.slice(0, 690), community: "Quora", key: `quora:${slug.toLowerCase()}` };
+  }
+  return null;
+}
+
+const cleanTitle = (t: string) => t.replace(/\s*:\s*r\/\w+\s*$/i, "").replace(/\s*[-|–]\s*(Reddit|Quora)\s*$/i, "").replace(/^r\/\w+\s+on Reddit:\s*/i, "").replace(/\s+/g, " ").trim().slice(0, 290);
+
+// ------------------------------------------------------------------ relevance
+const STOP = new Set("a an and are as at be best by can do does for from how i in is it my of on or the to top vs what which who why with you your".split(" "));
+const words = (t: string) => (t.toLowerCase().normalize("NFKD").match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => w.length > 1 && !STOP.has(w));
+const stem = (w: string) => w.replace(/(ings?|ers?|ed|es|s)$/, "");
+
+/** Free searches match loosely: at least half of the keyword's words must be in the post. */
+export function relevant(keyword: string, text: string): boolean {
+  const want = [...new Set(words(keyword).map(stem))], have = new Set(words(text).map(stem));
+  return !want.length || want.filter((w) => have.has(w)).length >= Math.ceil(want.length / 2);
+}
+
+// ------------------------------------------------------------------ sources
+async function viaGoogle(q: string, platform: Platform, country: string, language: string): Promise<Thread[]> {
+  const site = platform === "reddit" ? "site:reddit.com" : "site:quora.com";
+  const read = async (text: string) => (await serpSearch(`${site} ${text}`, country, language, 30)).flatMap((r): Thread[] => {
+    const t = threadUrl(r.url);
+    return t?.platform === platform ? [{ platform, title: cleanTitle(r.title || r.url), url: t.url, community: t.community, snippet: (r.description ?? "").slice(0, 500) }] : [];
+  });
+  const first = await read(q);
+  // A long keyword finds little: search for its main words as well.
+  const core = words(q).slice(0, 3).join(" ");
+  return first.length >= 3 || !core || core === q.toLowerCase() ? first : [...first, ...(await read(core))];
+}
+
+const ago = (sec: number) => new Date(sec * 1000).toLocaleDateString("en-GB", { month: "short", year: "numeric", timeZone: "UTC" });
+
+function fromPosts(rows: any[], q: string): Thread[] {
+  return rows.flatMap((d): Thread[] => {
+    if (!d?.title || !d.permalink || d.over_18 || d.removed_by_category || d.locked || d.archived) return [];
+    const t = threadUrl(`https://www.reddit.com${d.permalink}`), body = String(d.selftext ?? "").replace(/\s+/g, " ").trim();
+    if (!t || !relevant(q, `${d.title} ${body}`)) return [];
+    const facts = [d.created_utc && ago(Number(d.created_utc)), typeof d.score === "number" && `${d.score} upvotes`, typeof d.num_comments === "number" && `${d.num_comments} comments`].filter(Boolean).join(" · ");
+    return [{ platform: "reddit", title: cleanTitle(String(d.title)), url: t.url, community: t.community, snippet: `[${facts}] ${body}`.slice(0, 500) }];
+  });
+}
+
+async function getJson(url: string): Promise<any> {
+  const res = await fetch(url, { headers: { "User-Agent": "web:seokaroai:2.1", Accept: "application/json" }, signal: AbortSignal.timeout(9000), cache: "no-store" });
+  if (!res.ok) throw new Error(`${new URL(url).hostname} answered ${res.status}`);
+  return res.json();
+}
+const viaPullPush = async (q: string) => fromPosts((await getJson(`https://api.pullpush.io/reddit/search/submission/?q=${encodeURIComponent(q)}&size=25&sort=desc&sort_type=created_utc`))?.data ?? [], q);
+const viaReddit = async (q: string) => fromPosts(((await getJson(`https://www.reddit.com/search.json?q=${encodeURIComponent(q)}&sort=relevance&t=year&limit=25&raw_json=1`))?.data?.children ?? []).map((c: any) => c?.data), q);
+
+// ------------------------------------------------------------------ one keyword
+interface Found { threads: Thread[]; /** Platforms where no source gave an answer. */ down: Platform[] }
+
+async function searchKeyword(q: string, platforms: Platform[], country: string, language: string): Promise<Found> {
+  const key = `outreach:${crypto.createHash("sha1").update([q.toLowerCase(), platforms.join(), country, language].join("|")).digest("hex")}`;
+  const [hit] = await db().select().from(schema.appKv).where(eq(schema.appKv.k, key)).limit(1);
+  if (hit && hit.updatedAt.getTime() > Date.now() - DAY) return { threads: parseJson<Thread[]>(hit.v, []), down: [] };
+
+  const lists: Record<Platform, Thread[]> = { reddit: [], quora: [] };
+  const answered = new Set<Platform>();
+  const run = async (name: string, on: Platform[], job: () => Promise<Thread[]>) => {
+    try { for (const t of await job()) lists[t.platform].push(t); on.forEach((p) => answered.add(p)); }
+    catch (e) { console.error(`[outreach] ${name}`, String((e as Error)?.message ?? e).slice(0, 200)); }
+  };
+  const google = await rankTrackingAvailable();
+  await Promise.all([
+    ...(google ? platforms.map((p) => run(`google ${p}`, [p], () => viaGoogle(q, p, country, language))) : []),
+    ...(platforms.includes("reddit") ? [run("pullpush", ["reddit"], () => viaPullPush(q)), run("reddit", ["reddit"], () => viaReddit(q))] : []),
+  ]);
+  const unique = (p: Platform) => [...new Map(lists[p].map((t) => [threadUrl(t.url)!.key, t] as const).reverse()).values()].reverse();
+  const short = platforms.filter((p) => unique(p).length < ENOUGH);
+  if (short.length) await run("ai search", short, () => findThreadsWithAi(q, short, country, language));
+
+  const threads = platforms.flatMap((p) => unique(p).slice(0, PER_KEYWORD));
+  const down = platforms.filter((p) => !answered.has(p));
+  if (threads.length && !down.length) {
+    const v = JSON.stringify(threads), updatedAt = new Date();
+    if (Buffer.byteLength(v) < 60_000) await db().insert(schema.appKv).values({ k: key, v, updatedAt }).onDuplicateKeyUpdate({ set: { v, updatedAt } });
+    await db().delete(schema.appKv).where(and(like(schema.appKv.k, "outreach:%"), lt(schema.appKv.updatedAt, new Date(Date.now() - DAY))));
+  }
+  return { threads, down };
+}
+
+export interface Discovery { added: number; alreadySaved: number; keywords: string[]; down: Platform[] }
+
+/** Search up to three keywords (comma separated; empty = the website's tracked keywords) and save what is new. */
+export async function discoverOutreach(project: Project, userId: number, topic = "", filter: "all" | Platform = "all"): Promise<Discovery> {
   await ensureAddonTables();
+  let keywords = [...new Set(topic.split(/[,\n]/).map((x) => x.replace(/["\s]+/g, " ").trim()).filter(Boolean))].slice(0, 3);
+  if (!keywords.length) keywords = (await db().select({ k: schema.keywords.keyword }).from(schema.keywords).where(eq(schema.keywords.projectId, project.id)).limit(3)).map((x) => x.k);
+  if (!keywords.length) return { added: 0, alreadySaved: 0, keywords, down: [] };
+  const platforms: Platform[] = filter === "all" ? ["reddit", "quora"] : [filter];
+  const results = await Promise.all(keywords.map((q) => searchKeyword(q, platforms, project.country, project.language)));
 
-  // Clean up any legacy generic /search?q= placeholder rows for this user
-  await db()
-    .delete(schema.outreachItems)
-    .where(
-      and(
-        eq(schema.outreachItems.userId, userId),
-        or(
-          like(schema.outreachItems.url, "%reddit.com/search/%"),
-          like(schema.outreachItems.url, "%quora.com/search?%"),
-        ),
-      ),
-    );
-
-  let query = (topicOverride ?? "").trim();
-  if (!query) {
-    const kws = await db().select().from(schema.keywords).where(eq(schema.keywords.projectId, project.id)).limit(3);
-    query = kws.length ? kws[0].keyword : "";
-  }
-  if (!query) {
-    return { added: 0, alreadySaved: 0, query: "", needsKeyword: true };
-  }
-
-  const tasks: Promise<DiscoveredThread[]>[] = [];
-  if (platformFilter === "all" || platformFilter === "reddit") {
-    tasks.push(searchReddit(query, project.country, project.language));
-  }
-  if (platformFilter === "all" || platformFilter === "quora") {
-    tasks.push(searchQuora(query, project.country, project.language));
-  }
-
-  const found = (await Promise.all(tasks)).flat();
-  if (!found.length) return { added: 0, alreadySaved: 0, query, needsKeyword: false };
-
-  const existing = await db()
-    .select({ url: schema.outreachItems.url })
-    .from(schema.outreachItems)
-    .where(and(eq(schema.outreachItems.userId, userId), eq(schema.outreachItems.projectId, project.id)));
-  const seen = new Set(existing.map((e) => e.url));
-
-  const now = new Date();
-  let added = 0;
+  const existing = await db().select({ url: schema.outreachItems.url }).from(schema.outreachItems).where(and(eq(schema.outreachItems.userId, userId), eq(schema.outreachItems.projectId, project.id)));
+  const seen = new Set(existing.map((e) => threadUrl(e.url)?.key ?? e.url));
+  const fresh: Thread[] = [];
   let alreadySaved = 0;
-  for (const item of found) {
-    if (seen.has(item.url)) {
-      alreadySaved++;
-      continue;
-    }
-    seen.add(item.url);
-    await db().insert(schema.outreachItems).values({
-      userId,
-      projectId: project.id,
-      platform: item.platform,
-      title: item.title,
-      url: item.url,
-      community: item.community,
-      snippet: item.snippet || null,
-      status: "found",
-      createdAt: now,
-      updatedAt: now,
-    });
-    added++;
+  for (const t of results.flatMap((r) => r.threads)) {
+    const key = threadUrl(t.url)!.key;
+    if (seen.has(key)) { alreadySaved++; continue; }
+    seen.add(key); fresh.push(t);
   }
-  return { added, alreadySaved, query, needsKeyword: false };
+  const now = new Date();
+  if (fresh.length) await db().insert(schema.outreachItems).values(fresh.map((t) => ({ userId, projectId: project.id, ...t, community: t.community.slice(0, 140), snippet: t.snippet || null, status: "found", createdAt: now, updatedAt: now })));
+  return { added: fresh.length, alreadySaved, keywords, down: platforms.filter((p) => results.some((r) => r.down.includes(p))) };
 }
 
 /**

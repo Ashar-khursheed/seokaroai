@@ -12,6 +12,8 @@ import { Markdown, type ViewProps } from "./shared";
 import { currentUser } from "@/lib/auth";
 import { FixResult } from "@/components/gsc/fix";
 import { PROBLEMS, type GscFocus } from "@/lib/gsc/fix";
+import { IndexResult } from "@/components/gsc/indexing";
+import type { IndexFocus } from "@/lib/gsc/indexing";
 import { LocalApplyButton, LocalUndoButton } from "@/components/local-folder";
 
 const STATUS_STYLE: Record<string, string> = {
@@ -21,7 +23,7 @@ const STATUS_STYLE: Record<string, string> = {
 export async function FixView({ run, dir, admin, waiting }: ViewProps) {
   const running = run.status === "running" || run.status === "queued";
   const changes = await db().select().from(schema.fixChanges).where(eq(schema.fixChanges.runId, run.id));
-  const input = parseJson<{ connectorId: number; gsc?: GscFocus }>(run.input, { connectorId: 0 });
+  const input = parseJson<{ connectorId: number; gsc?: GscFocus; index?: IndexFocus }>(run.input, { connectorId: 0 });
   const [conn] = await db().select().from(schema.connectors).where(eq(schema.connectors.id, input.connectorId)).limit(1);
   const summary = parseJson<{ pr_url?: string }>(run.summary, {});
   const isCode = changes.some((c) => c.resourceType === "file") || conn?.kind === "github" || conn?.kind === "folder" || conn?.kind === "local";
@@ -50,6 +52,8 @@ export async function FixView({ run, dir, admin, waiting }: ViewProps) {
 
       {input.gsc && <Suspense><FixResult run={run} focus={input.gsc} isOwner={(await currentUser())?.id === run.userId} /></Suspense>}
 
+      {input.index && <Suspense><IndexResult run={run} focus={input.index} isOwner={(await currentUser())?.id === run.userId} /></Suspense>}
+
       {!running && run.status === "done" && changes.length === 0 && <Card><p className="text-[14px]">{input.gsc ? "AI found nothing on this page that is clearly worth changing for this keyword. A keyword battle shows what the top results do differently." : "AI found nothing that needs changing here."}</p></Card>}
 
       {admin && (running || changes.length === 0) && <Card title="Technical log (admins only)"><LiveLog id={run.id} running={running} compact /></Card>}
@@ -69,19 +73,20 @@ export async function FixView({ run, dir, admin, waiting }: ViewProps) {
 
           {changes.map((c) => {
             const selectable = ["proposed", "failed", "reverted"].includes(c.status);
-            const diff = isCode && c.oldValue != null && c.newValue != null ? lineDiff(c.oldValue, c.newValue) : null;
+            const body = !isCode && c.field === "content";
+            const diff = (isCode || body) && c.oldValue != null && c.newValue != null ? lineDiff(c.oldValue, c.newValue) : null;
             return (
               <div key={c.id} className="panel overflow-hidden">
                 <div className="flex flex-wrap items-center gap-2 px-3 py-3 sm:gap-3 sm:px-4">
                   {selectable ? <input type="checkbox" name="change" value={c.id} defaultChecked={c.status === "proposed"} className="h-4 w-4 shrink-0 accent-[#1f86ff]" aria-label={`Select change ${c.id}`} /> : <Icon name={c.status === "applied" ? "CircleCheck" : "Undo2"} size={16} className={`shrink-0 ${STATUS_STYLE[c.status]}`} />}
                   {!isCode && <SevBadge s={c.severity} />}
-                  <span className="min-w-0 flex-1 truncate font-mono text-[13px]">{isCode ? c.resourceId : <>{c.resourceLabel} <span className="muted">· {c.field.replace(/_/g, " ")}</span></>}</span>
+                  <span className="min-w-0 flex-1 truncate font-mono text-[13px]">{isCode ? c.resourceId : <>{c.resourceLabel} <span className="muted">· {body ? "text added" : c.field.replace(/_/g, " ")}</span></>}</span>
                   {isCode && <span className="chip !py-0.5">{c.field}</span>}
                   <span className={`text-[12.5px] font-medium ${STATUS_STYLE[c.status]}`}>{c.status}</span>
                 </div>
                 {c.reason && <p className="muted break-words border-t line px-3 py-2.5 text-[13px] sm:px-4">{c.reason}</p>}
                 {c.error && <p className="break-words border-t line px-3 py-2 text-[13px] text-crit sm:px-4">{c.error}</p>}
-                {!isCode ? (
+                {!isCode && !body ? (
                   <div className="grid border-t line font-mono text-[13px] md:grid-cols-2">
                     <div className="min-w-0 break-words bg-crit/5 px-3 py-3 sm:px-4"><div className="muted mb-1 font-sans text-[11px] uppercase tracking-wider">Now</div>{c.oldValue || <span className="muted italic">empty</span>}</div>
                     <div className="min-w-0 break-words border-t line bg-low/5 px-3 py-3 sm:px-4 md:border-l md:border-t-0"><div className="muted mb-1 font-sans text-[11px] uppercase tracking-wider">Proposed</div>{c.newValue}</div>
@@ -96,7 +101,7 @@ export async function FixView({ run, dir, admin, waiting }: ViewProps) {
                     </pre>
                   </details>
                 ) : (
-                  <p className="muted border-t line px-4 py-2.5 text-[12.5px]">{c.field === "deleted" ? "File deleted." : c.field === "added" ? `New file · ${(c.newValue ?? "").split("\n").length} lines` : "File is too large to show a diff."}</p>
+                  <p className="muted border-t line px-4 py-2.5 text-[12.5px]">{c.field === "deleted" ? "File deleted." : c.field === "added" ? `New file · ${(c.newValue ?? "").split("\n").length} lines` : `This ${body ? "page" : "file"} is too large to show a diff.`}</p>
                 )}
                 {c.status === "applied" && (!isCode || conn?.kind === "folder" || conn?.kind === "local") && (
                   <div className="border-t line px-4 py-2">

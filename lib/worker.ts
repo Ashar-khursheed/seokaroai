@@ -11,7 +11,9 @@ import { effectivePlan } from "@/lib/plans";
 import { aiAllowance, runBlocked } from "@/lib/usage";
 import { budgetAlerts } from "@/lib/budget-alerts";
 import { sendMail } from "@/lib/email";
+import { applyDueDowngrades } from "@/lib/billing/downgrade";
 import { syncDue } from "@/lib/gsc/sync";
+import { indexCheckDue } from "@/lib/gsc/indexing";
 import { rankAlertEmail, weeklyDigestEmail, type DigestProject, type RankMove } from "@/lib/email/templates";
 
 /**
@@ -19,7 +21,7 @@ import { rankAlertEmail, weeklyDigestEmail, type DigestProject, type RankMove } 
  *  - every 30 s: put runs of a stopped server process back in the queue; they go on where they were
  *  - every 60 s while runs are active: a request to ourselves, so the host does not stop this process
  *  - every 5 s: claim queued runs (atomic UPDATE) within the concurrency limits and execute them
- *  - every 2 min: automations (scheduled audits, rank checks + alerts, daily Search Console sync, Monday digest)
+ *  - every 2 min: automations (scheduled audits, rank checks + alerts, daily Search Console sync, weekly index check, Monday digest)
  * Set WORKER_ENABLED=0 on extra web instances so only one process runs automations.
  */
 
@@ -110,9 +112,11 @@ async function automations() {
   st.busyAuto = true;
   try {
     if (!(await holdAutomations())) return;
+    await applyDueDowngrades().catch((e) => console.error("[worker] downgrades", e));
     await scheduledAudits();
     await rankChecks();
     await syncDue().catch((e) => console.error("[worker] search console", e));
+    await indexCheckDue().catch((e) => console.error("[worker] index check", e));
     await weeklyDigest();
     await pruneActivity();
     await db().update(schema.appKv).set({ v: "" }).where(and(eq(schema.appKv.k, LOCK), eq(schema.appKv.v, WORKER_ID)));

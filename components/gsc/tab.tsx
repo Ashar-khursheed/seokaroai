@@ -5,17 +5,18 @@ import { db, parseJson, schema } from "@/lib/db";
 import type { GscLink, Project } from "@/lib/db/schema";
 import { googleOauth } from "@/lib/integrations";
 import { projectKeywords } from "@/lib/queries";
-import { listSites, matchSites, siteLabel, type GscSitemap } from "@/lib/gsc/google";
+import { listSites, matchSites, siteLabel } from "@/lib/gsc/google";
 import { getReport, gscDaily, gscLink, startSync } from "@/lib/gsc/sync";
 import { addDays, BUCKET_LABELS, change, HISTORY_DAYS, insights, mainCause, resolveRange, series, totals, type DayRow, type Pair, type Range, type Report, type Row } from "@/lib/gsc/insights";
 import { AutoRefresh, ConfirmButton, SubmitButton } from "@/components/client";
 import { Icon } from "@/components/icons";
 import { Card, timeAgo } from "@/components/ui";
 import { addKeywords } from "@/app/(app)/app/actions";
-import { disconnectGsc, inspectUrl, linkSite, syncGsc } from "@/app/(app)/app/gsc-actions";
+import { disconnectGsc, linkSite, syncGsc } from "@/app/(app)/app/gsc-actions";
 import { buildFocus, type Problem } from "@/lib/gsc/fix";
 import { FixHistory, FixPanel } from "./fix";
-import { InspectForm, RowsTable, TrendCard } from "./client";
+import { Indexing } from "./indexing";
+import { RowsTable, TrendCard } from "./client";
 import { ClickChange, fmtDayYear, num, pagePath, PosChange } from "./format";
 
 type Params = Record<string, string | undefined>;
@@ -334,27 +335,6 @@ function Opportunities({ report, href, p, isOwner }: { report: Report; href: (x:
         ))}</ul>
       ))}
       {block("Pages losing ground", "These pages lost a good part of their clicks or impressions compared with the earlier period. Check whether the content is out of date, and look for changes made to them recently.", ins.decliningPages.length, "No page lost a large share of its clicks or impressions.", <MiniTable head="Page" page rows={ins.decliningPages} href={(r) => href({ view: "pages", page: r.k })} action={isOwner ? (r) => fix("drop", r.k) : undefined} />)}
-    </div>
-  );
-}
-
-function Indexing({ p, link, isOwner }: ViewProps) {
-  const maps = parseJson<GscSitemap[]>(link.sitemaps, []);
-  return (
-    <div className="space-y-4">
-      {isOwner && <Card title="Is a page on Google?"><InspectForm action={inspectUrl} projectId={p.id} placeholder={`${p.url.replace(/\/$/, "")}/your-page`} /></Card>}
-      <Card title="Sitemaps">
-        {maps.length === 0 ? <p className="muted text-[14px]">No sitemap is submitted in Search Console. Submit yours there under Sitemaps, so Google finds new pages sooner.</p> : (
-          <div className="table-wrap"><table className="w-full min-w-[620px] text-[13.5px]">
-            <thead><tr className="muted border-b line text-left text-[12px]"><th className="py-2 font-medium">Sitemap</th><th className="font-medium">Last read by Google</th><th className="text-right font-medium">URLs</th><th className="text-right font-medium">Errors</th><th className="text-right font-medium">Warnings</th></tr></thead>
-            <tbody>{maps.map((m) => (
-              <tr key={m.path} className="border-b line last:border-0"><td className="max-w-[320px] truncate py-2.5 pr-3 font-medium" title={m.path}>{m.path.replace(/^https?:\/\//, "")}</td>
-                <td className="muted">{m.isPending ? "Waiting for Google" : m.lastDownloaded ? fmtDayYear(m.lastDownloaded.slice(0, 10)) : "Not yet"}</td>
-                <td className="text-right tabular-nums">{num((m.contents ?? []).reduce((s, c) => s + Number(c.submitted ?? 0), 0))}</td>
-                <td className={`text-right tabular-nums ${Number(m.errors) ? "font-semibold text-rose-700" : ""}`}>{num(Number(m.errors ?? 0))}</td><td className="text-right tabular-nums">{num(Number(m.warnings ?? 0))}</td></tr>
-            ))}</tbody></table></div>
-        )}
-      </Card>
     </div>
   );
 }

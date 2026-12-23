@@ -152,9 +152,8 @@ declare global {
   interface Window { Paddle?: any }
 }
 
-export function CheckoutButton({ priceId, email, customData, env, token, label, className = "btn btn-primary w-full justify-center" }: {
-  priceId: string; email: string; customData: Record<string, string>; env: "sandbox" | "production"; token: string; label: string; className?: string;
-}) {
+/** Loads Paddle.js once. True when a checkout can be opened. */
+function usePaddle(env: "sandbox" | "production", token: string): boolean {
   const [ready, setReady] = useState(false);
   useEffect(() => {
     const init = () => {
@@ -173,6 +172,13 @@ export function CheckoutButton({ priceId, email, customData, env, token, label, 
     s.onload = init;
     document.head.appendChild(s);
   }, [env, token]);
+  return ready;
+}
+
+export function CheckoutButton({ priceId, email, customData, env, token, label, className = "btn btn-primary w-full justify-center" }: {
+  priceId: string; email: string; customData: Record<string, string>; env: "sandbox" | "production"; token: string; label: string; className?: string;
+}) {
+  const ready = usePaddle(env, token);
   return (
     <button className={className} disabled={!ready}
       onClick={() => window.Paddle?.Checkout.open({
@@ -181,5 +187,26 @@ export function CheckoutButton({ priceId, email, customData, env, token, label, 
       })}>
       {ready ? label : "Loading checkout…"}
     </button>
+  );
+}
+
+/** Opens Paddle's card form for a running subscription. The card number never reaches our server. */
+export function ChangeCardButton({ start, env, token, label }: { start: () => Promise<{ txn?: string; error?: string }>; env: "sandbox" | "production"; token: string; label: string }) {
+  const ready = usePaddle(env, token);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  return (
+    <span className="inline-flex flex-wrap items-center gap-2">
+      <button type="button" className="btn" disabled={!ready || busy} onClick={async () => {
+        setBusy(true); setError("");
+        try {
+          const r = await start();
+          if (r.txn) window.Paddle?.Checkout.open({ transactionId: r.txn, settings: { displayMode: "overlay", theme: "light", successUrl: `${location.origin}/app/billing?done=card` } });
+          else setError(r.error ?? "The card form could not be opened.");
+        } catch { setError("The card form could not be opened. Check your connection and try again."); }
+        setBusy(false);
+      }}>{busy ? "Opening…" : label}</button>
+      {error && <span role="alert" className="text-[13px] text-rose-700">{error}</span>}
+    </span>
   );
 }

@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { eq } from "drizzle-orm";
+import { and, eq, gt, isNotNull, like } from "drizzle-orm";
 import { config } from "@/lib/config";
 import { db, schema } from "@/lib/db";
 import { getPlan, PLANS, PAID_PLANS, type Cycle, type PlanCode } from "@/lib/plans";
@@ -7,6 +7,7 @@ import { ADDON_LIST, ADDONS, setUserAddon, type AddonCode } from "@/lib/addons";
 import { paddleSettings, saveIntegrations } from "@/lib/integrations";
 import { sendMail } from "@/lib/email";
 import { planChangedEmail } from "@/lib/email/templates";
+import { dropDowngrade, pendingDowngrade } from "./downgrade";
 
 /**
  * Paddle Billing: overlay checkout, signed customData, verified idempotent webhooks, customer
@@ -110,7 +111,10 @@ async function applySubscription(sub: any, occurredAt: Date) {
   if (!userId) throw new Error(`No user for subscription ${sub.id}`);
   const [user] = await db().select().from(schema.users).where(eq(schema.users.id, userId)).limit(1);
   if (!user) throw new Error(`User ${userId} not found`);
-  if (user.paddleSubscriptionId === sub.id && user.updatedAt > new Date(occurredAt.getTime() + 60_000) && sub.status === user.planStatus) return;
+  // Events can arrive late or out of order: a newer one about this subscription has already been applied.
+  const [newer] = await db().select({ id: schema.billingEvents.id }).from(schema.billingEvents)
+    .where(and(like(schema.billingEvents.eventType, "subscription.%"), gt(schema.billingEvents.occurredAt, occurredAt), isNotNull(schema.billingEvents.processedAt), like(schema.billingEvents.payload, `%"${String(sub.id).replace(/[^\w]/g, "")}"%`))).limit(1);
+  if (newer) return;
 
   const priceId = sub.items?.[0]?.price?.id ?? sub.items?.[0]?.price_id ?? "";
   const status: string = sub.status ?? "active";
@@ -133,7 +137,16 @@ async function applySubscription(sub: any, occurredAt: Date) {
   }
 
   const mapped = await planForPrice(priceId);
-  const plan = status === "canceled" && !renews ? "free" : mapped?.plan ?? user.plan;
+  // The end of an earlier subscription must not take away the one that replaced it.
+  if (status === "canceled" && user.paddleSubscriptionId && user.paddleSubscriptionId !== sub.id) return;
+  let plan = status === "canceled" && !renews ? "free" : mapped?.plan ?? user.plan;
+  // A downgrade is already priced for the next period, but the paid period keeps the plan it was paid for.
+  const wait = await pendingDowngrade(userId);
+  if (wait) {
+    const starts = Date.parse(sub.current_billing_period?.starts_at ?? "");
+    if (status !== "canceled" && plan === wait.to && !(starts >= Date.parse(wait.until))) plan = wait.from;
+    else await dropDowngrade(userId);
+  }
   await db().update(schema.users).set({
     plan, billingCycle: mapped?.cycle ?? user.billingCycle, planStatus: status, planRenewsAt: renews ? new Date(renews) : null,
     paddleSubscriptionId: sub.id ?? user.paddleSubscriptionId, paddleCustomerId: sub.customer_id ?? user.paddleCustomerId,
@@ -142,6 +155,13 @@ async function applySubscription(sub: any, occurredAt: Date) {
     const mail = planChangedEmail(getPlan(plan).name, status);
     await sendMail({ to: user.email, userId, kind: "plan_changed", ...mail });
   }
+}
+
+/** One call to Paddle with the saved key. */
+export async function paddleCall(path: string, init: RequestInit = {}) {
+  const p = await paddleSettings();
+  if (!p.apiKey) throw new Error("Payments are not set up on this server.");
+  return paddleApi(p.env, p.apiKey, path, init);
 }
 
 /** One-time link to Paddle's customer portal (update card, cancel, invoices). */
@@ -181,12 +201,15 @@ function permissionFor(path: string, method = "GET"): string {
   if (path.startsWith("/products")) return `Products (${w})`;
   if (path.startsWith("/prices")) return `Prices (${w})`;
   if (path.startsWith("/notification-settings")) return `Notification settings (${w})`;
+  if (path.includes("/payment-methods")) return `Payment methods (${w})`;
+  if (path.startsWith("/transactions") || path.includes("payment-method-transaction")) return "Transactions (read)";
+  if (path.startsWith("/subscriptions")) return `Subscriptions (${w})`;
   if (path.includes("portal-sessions")) return "Customer portal sessions (write)";
   return "the one this request needs";
 }
 
 /** Required permissions, shown in Admin → Integrations. */
-export const PADDLE_PERMISSIONS = ["Products: read & write", "Prices: read & write", "Notification settings: read & write", "Customers: read", "Subscriptions: read", "Customer portal sessions: write"];
+export const PADDLE_PERMISSIONS = ["Products: read & write", "Prices: read & write", "Notification settings: read & write", "Customers: read", "Subscriptions: read & write", "Transactions: read", "Payment methods: read & write", "Customer portal sessions: write"];
 
 /** Turn a notification destination ID (ntfset_…) into its signing secret and save both. */
 export async function webhookSecretFromId(id: string): Promise<void> {
@@ -205,11 +228,25 @@ export async function testPaddle(): Promise<{ ok: boolean; message: string }> {
     if (p.webhookId && (!p.webhookSecret || p.webhookSecret.startsWith("ntfset_"))) await webhookSecretFromId(p.webhookId);
     const d = await paddleApi(p.env, p.apiKey, "/products?per_page=1&status=active");
     const missing = [!p.clientToken && "client-side token", !p.webhookSecret && "webhook", !Object.values(p.prices).some(Boolean) && "prices"].filter(Boolean);
+    // A price without the right billing interval would charge a customer once and never renew.
+    const wrong: string[] = [];
+    for (const code of PAID_PLANS) for (const cycle of ["monthly", "yearly"] as const) {
+      const id = p.prices[`${code}_${cycle}`];
+      if (!id) continue;
+      const price = (await paddleApi(p.env, p.apiKey, `/prices/${encodeURIComponent(id)}`))?.data;
+      const amount = (cycle === "monthly" ? PLANS[code].priceMonthly : PLANS[code].priceYearly) * 100;
+      if (!recurs(price, cycle)) wrong.push(`${PLANS[code].name} ${cycle} is not a ${cycle} recurring price`);
+      else if (price.status !== "active") wrong.push(`${PLANS[code].name} ${cycle} is archived in Paddle`);
+      else if (price.unit_price?.currency_code === "USD" && Number(price.unit_price.amount) !== amount) wrong.push(`${PLANS[code].name} ${cycle} costs $${Number(price.unit_price.amount) / 100} in Paddle but $${amount / 100} on your website`);
+    }
+    if (wrong.length) return { ok: false, message: `Connected, but check these prices: ${wrong.join("; ")}.` };
     return { ok: true, message: `Connected to Paddle ${p.env}. ${d?.meta?.pagination?.estimated_total ?? 0} active products.${missing.length ? ` Still needed: ${missing.join(", ")}.` : " Ready to take payments."}` };
   } catch (e) {
     return { ok: false, message: String((e as Error).message) };
   }
 }
+
+const recurs = (price: any, cycle: Cycle) => price?.billing_cycle?.frequency === 1 && price.billing_cycle.interval === (cycle === "monthly" ? "month" : "year");
 
 /** Create any missing products and monthly/yearly prices for the paid plans, then save their IDs. */
 export async function createPaddleCatalog(): Promise<string> {
@@ -247,7 +284,7 @@ export async function createPaddleCatalog(): Promise<string> {
       if (priceId && /^pri_[a-z0-9]+$/i.test(priceId)) {
         try {
           const res = await paddleApi(p.env, p.apiKey, `/prices/${encodeURIComponent(priceId)}`);
-          if (res?.data?.status === "active" && res?.data?.product_id === products[code]) {
+          if (res?.data?.status === "active" && res?.data?.product_id === products[code] && recurs(res.data, cycle)) {
             prices[key] = priceId;
             continue;
           }
@@ -298,7 +335,7 @@ export async function createPaddleCatalog(): Promise<string> {
     if (priceId && /^pri_[a-z0-9]+$/i.test(priceId)) {
       try {
         const res = await paddleApi(p.env, p.apiKey, `/prices/${encodeURIComponent(priceId)}`);
-        if (res?.data?.status === "active" && res?.data?.product_id === products[prodKey]) {
+        if (res?.data?.status === "active" && res?.data?.product_id === products[prodKey] && recurs(res.data, "monthly")) {
           prices[addon.priceKey] = priceId;
           priceOk = true;
         }

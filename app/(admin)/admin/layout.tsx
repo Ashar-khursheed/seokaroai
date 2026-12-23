@@ -6,7 +6,7 @@ import { AdminNav } from "@/components/admin-nav";
 export const metadata = { title: { default: "Admin", template: "%s · Admin | SEOKaroAI" }, robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
 
-const NAV: [string, string][] = [["/admin", "Overview"], ["/admin/integrations", "Integrations"], ["/admin/agents", "Agents"], ["/admin/users", "Users"], ["/admin/runs", "Runs"], ["/admin/posts", "Blog posts"], ["/admin/messages", "Messages"], ["/admin/emails", "Email log"], ["/admin/settings", "Settings"]];
+const NAV: [string, string][] = [["/admin", "Overview"], ["/admin/integrations", "Integrations"], ["/admin/agents", "Agents"], ["/admin/users", "Users"], ["/admin/payments", "Payments"], ["/admin/runs", "Runs"], ["/admin/posts", "Blog posts"], ["/admin/messages", "Messages"], ["/admin/emails", "Email log"], ["/admin/settings", "Settings"]];
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   await requireAdmin();

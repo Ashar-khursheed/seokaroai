@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull, lt, lte, or, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import { db, parseJson, schema } from "@/lib/db";
 import type { GscLink } from "@/lib/db/schema";
 import { GscError, hostFilter, listSitemaps, removeAccount, searchAnalytics } from "./google";
@@ -73,7 +73,7 @@ export async function syncProject(projectId: number): Promise<boolean> {
     const sitemaps = await listSitemaps(link.accountId, link.siteUrl);
     const last = rows.map((r) => r.keys[0]).sort().pop() ?? have[have.length - 1]?.day;
     if (last) await getReport(link, resolveRange({}, last));
-    await db().delete(schema.gscReports).where(and(eq(schema.gscReports.projectId, projectId), lt(schema.gscReports.createdAt, new Date(now.getTime() - 3 * DAY))));
+    await db().delete(schema.gscReports).where(and(eq(schema.gscReports.projectId, projectId), ne(schema.gscReports.rangeKey, "index"), lt(schema.gscReports.createdAt, new Date(now.getTime() - 3 * DAY))));
     await finish({ status: "ok", lastError: null, sitemaps: JSON.stringify(sitemaps.slice(0, 50)), lastSyncedAt: new Date(), nextSyncAt: new Date(Date.now() + DAY) });
   } catch (e) {
     const code = e instanceof GscError ? e.code : "other";

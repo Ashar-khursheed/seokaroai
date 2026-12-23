@@ -1,4 +1,4 @@
-import type { CmsDriver, ContentItem } from "./types";
+import { EDITED, sameBody, type CmsDriver, type ContentItem } from "./types";
 
 /** WordPress REST API with an Application Password (Users → Profile → Application Passwords). */
 
@@ -30,7 +30,7 @@ const toItem = (type: string, it: any, bodyMax: number): ContentItem => ({
     seo_title_current: it.yoast_head_json?.title ?? "", meta_description_current: it.yoast_head_json?.description ?? "",
     body_text: strip(it.content?.raw ?? it.content?.rendered ?? "").slice(0, bodyMax),
   },
-  editable: ["title", "excerpt"],
+  editable: ["title", "excerpt"], html: it.content?.raw ?? undefined,
 });
 
 /** Host (without www) and path, so http/https, www and a trailing slash do not matter. */
@@ -77,7 +77,7 @@ export const wordpress: CmsDriver = {
     }
     return null;
   },
-  async apply(cfg, secret, resourceId, field, value) {
+  async apply(cfg, secret, resourceId, field, value, expect) {
     const [type, id] = resourceId.split(":");
     if (!/^\d+$/.test(id)) throw new Error("bad id");
     if (type === "media" && field === "alt_text") {
@@ -86,6 +86,12 @@ export const wordpress: CmsDriver = {
     }
     if ((type === "page" || type === "post") && (field === "title" || field === "excerpt")) {
       await wp(cfg, secret, `/${type}s/${id}`, { method: "POST", body: JSON.stringify({ [field]: value }) });
+      return;
+    }
+    if ((type === "page" || type === "post") && field === "content") {
+      const now = await wp(cfg, secret, `/${type}s/${id}?context=edit&_fields=content`);
+      if (expect == null || !sameBody(now?.content?.raw ?? "", expect)) throw new Error(EDITED);
+      await wp(cfg, secret, `/${type}s/${id}`, { method: "POST", body: JSON.stringify({ content: value }) });
       return;
     }
     throw new Error(`Field ${field} on ${type} cannot be changed through WordPress`);

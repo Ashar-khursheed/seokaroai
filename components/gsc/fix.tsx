@@ -6,6 +6,8 @@ import { connectorCreds, projectConnectors } from "@/lib/connectors";
 import { pullRequestMergedAt } from "@/lib/connectors/github";
 import { fixOutcome, PROBLEMS, type GscFocus } from "@/lib/gsc/fix";
 import type { Metrics } from "@/lib/gsc/insights";
+import { INDEX_PROBLEMS } from "@/lib/gsc/index-problems";
+import type { IndexFocus } from "@/lib/gsc/indexing";
 import { gscLink } from "@/lib/gsc/sync";
 import { ActionForm, SubmitButton } from "@/components/client";
 import { Icon } from "@/components/icons";
@@ -51,21 +53,24 @@ export async function FixPanel({ p, focus, back, period }: { p: Project; focus: 
   );
 }
 
-/** Fixes started from Search Console, newest first, each linking to its changes and result. */
-export async function FixHistory({ projectId }: { projectId: number }) {
+/** Fixes started from the Opportunities or Indexing view, newest first, each linking to its changes and result. */
+export async function FixHistory({ projectId, kind = "gsc" }: { projectId: number; kind?: "gsc" | "index" }) {
   const runs = await db().select().from(schema.runs).where(and(eq(schema.runs.projectId, projectId), eq(schema.runs.kind, "fix"))).orderBy(desc(schema.runs.createdAt)).limit(50);
-  const list = runs.map((run) => ({ run, focus: parseJson<{ gsc?: GscFocus }>(run.input, {}).gsc })).filter((x): x is { run: Run; focus: GscFocus } => !!x.focus).slice(0, 10);
+  const list = runs.map((run) => {
+    const { gsc, index } = parseJson<{ gsc?: GscFocus; index?: IndexFocus }>(run.input, {});
+    return { run, name: kind === "gsc" ? gsc && pagePath(gsc.page) : index && INDEX_PROBLEMS[index.problem][0], about: kind === "gsc" ? gsc?.query && `“${gsc.query}”` : index?.pages.length && `${index.pages.length} page${index.pages.length === 1 ? "" : "s"}` };
+  }).filter((x) => x.name).slice(0, 10);
   if (!list.length) return null;
   const changes = await db().select({ runId: schema.fixChanges.runId, status: schema.fixChanges.status }).from(schema.fixChanges).where(inArray(schema.fixChanges.runId, list.map((x) => x.run.id)));
   return (
     <Card title="Your AI fixes">
-      <ul className="-my-2">{list.map(({ run, focus }) => {
+      <ul className="-my-2">{list.map(({ run, name, about }) => {
         const mine = changes.filter((c) => c.runId === run.id);
         const applied = mine.some((c) => c.status === "applied");
         return (
           <li key={run.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b line py-2.5 text-[13.5px] last:border-0">
-            <Link prefetch={false} href={`/app/runs/${encodeURIComponent(run.id)}`} className="min-w-0 break-all font-medium hover:text-brand-500">{pagePath(focus.page)}</Link>
-            <span className="muted">{focus.query ? `“${focus.query}” · ` : ""}{timeAgo(run.createdAt)}</span>
+            <Link prefetch={false} href={`/app/runs/${encodeURIComponent(run.id)}`} className="min-w-0 break-all font-medium hover:text-brand-500">{name}</Link>
+            <span className="muted">{about ? `${about} · ` : ""}{timeAgo(run.createdAt)}</span>
             <span className="ml-auto">{run.status !== "done" ? <StatusPill status={run.status} /> : applied ? <span className="text-low">Applied · see result</span> : mine.length ? <span className="font-medium">Waiting for your review</span> : <span className="muted">No change needed</span>}</span>
           </li>
         );

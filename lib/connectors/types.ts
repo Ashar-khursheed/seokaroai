@@ -8,6 +8,7 @@ export interface ContentItem {
   url?: string;
   fields: Record<string, string>;
   editable: string[]; // field names the driver can write
+  html?: string; // the full body as stored, for fixes that add text to the end
 }
 
 export interface TestResult { ok: boolean; message: string }
@@ -18,8 +19,13 @@ export interface CmsDriver {
   listContent(cfg: Record<string, string>, secret: string, limit: number): Promise<ContentItem[]>;
   /** The item behind one public address, or null when this CMS connection cannot edit that page. */
   findByUrl(cfg: Record<string, string>, secret: string, url: string): Promise<ContentItem | null>;
-  apply(cfg: Record<string, string>, secret: string, resourceId: string, field: string, value: string): Promise<void>;
+  /** `expect`: the body this change was made from. It is not written when someone edited the page since. */
+  apply(cfg: Record<string, string>, secret: string, resourceId: string, field: string, value: string, expect?: string): Promise<void>;
 }
+
+/** Same text, whatever the CMS did to spaces and line ends. */
+export const sameBody = (a: string, b: string) => a.replace(/\s+/g, "") === b.replace(/\s+/g, "");
+export const EDITED = "Someone edited this page after the change was prepared. Start the fix again so nothing gets lost.";
 
 export interface ChangedFile { path: string; content: string | null } // null = deleted
 

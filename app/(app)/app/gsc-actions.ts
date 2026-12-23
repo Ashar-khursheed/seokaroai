@@ -3,15 +3,17 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { and, eq } from "drizzle-orm";
-import { db, schema } from "@/lib/db";
+import { db, parseJson, schema } from "@/lib/db";
 import { rateLimit, requireUser } from "@/lib/auth";
 import { ownedProject } from "@/lib/queries";
 import { inspectIndex, listSites, matchSites, type IndexStatus } from "@/lib/gsc/google";
 import { logActivity } from "@/lib/activity";
 import { buildFocus } from "@/lib/gsc/fix";
+import { canFix, isIndexProblem, INDEX_PROBLEMS, MAX_PAGES } from "@/lib/gsc/index-problems";
+import { indexReport, lookAtPages, startIndexCheck, toFix } from "@/lib/gsc/indexing";
 import { resolveRange } from "@/lib/gsc/insights";
 import { getReport, gscDaily, gscLink, linkProject, startSync, unlinkProject } from "@/lib/gsc/sync";
-import { ownedConnector } from "@/lib/connectors";
+import { isCms, ownedConnector } from "@/lib/connectors";
 import { runBlocked } from "@/lib/usage";
 import { createRun } from "@/lib/runs";
 import type { FormState } from "@/components/client";
@@ -79,6 +81,55 @@ export async function startGscFix(_: FormState, fd: FormData): Promise<FormState
   const id = await createRun({
     userId: user.id, projectId: p.id, kind: "fix", title: `${p.name} · Search Console fix for ${new URL(focus.page).pathname}`,
     input: { projectId: p.id, connectorId: c.id, instructions: s("instructions", 1000), gsc: focus },
+  });
+  redirect(`/app/runs/${encodeURIComponent(id)}`);
+}
+
+/** Check every page's place in Google's index now. */
+export async function checkIndexing(fd: FormData) {
+  const { user, p } = await mine(fd);
+  const at = `/app/projects/${p.id}?tab=search&view=indexing`;
+  if (!(await gscLink(p.id)) || !rateLimit(`gsc-index:${user.id}`, 6, 3600)) redirect(`${at}&error=${encodeURIComponent("Please wait a little before checking again.")}`);
+  startIndexCheck(p.id);
+  await new Promise((r) => setTimeout(r, 400)); // let the check start before the page redraws
+  redirect(at);
+}
+
+/** Ask Google again about the pages of one fix. */
+export async function recheckFix(fd: FormData) {
+  const { user, p } = await mine(fd);
+  const id = String(fd.get("runId") ?? "").slice(0, 100);
+  const [run] = await db().select().from(schema.runs).where(and(eq(schema.runs.id, id), eq(schema.runs.projectId, p.id))).limit(1);
+  const focus = run && parseJson<{ index?: { pages: { u: string }[] } }>(run.input, {}).index;
+  if (focus && rateLimit(`gsc-index:${user.id}`, 6, 3600)) {
+    startIndexCheck(p.id, focus.pages.map((x) => x.u));
+    await new Promise((r) => setTimeout(r, 400));
+  }
+  revalidatePath(`/app/runs/${id}`);
+}
+
+/** Start an AI fix for one indexing problem. The browser names the problem; the pages come from our last check. */
+export async function startIndexFix(_: FormState, fd: FormData): Promise<FormState> {
+  const { user, p } = await mine(fd);
+  const problem = String(fd.get("problem") ?? "");
+  const { report } = await indexReport(p.id);
+  if (!isIndexProblem(problem) || !report) return { error: "Check your pages first." };
+  const c = await ownedConnector(user, Number(fd.get("connectorId")));
+  if (!c || c.projectId !== p.id || c.kind === "local") return { error: "Choose a connection for this website." };
+  if (c.status !== "ok") return { error: "This connection's last test failed. Test it again in Connect & Fix first." };
+  const all = toFix(report, problem);
+  if (problem === "sitemap" ? !report.sitemap.problem : !all.length) return { error: "This problem is no longer there. Go back and check your pages again." };
+  if (!canFix(c.kind, problem, all.map((x) => x.u))) return { error: `${c.name} cannot change this. Use a GitHub connection, or follow the steps by hand.` };
+  const mineOnly = c.kind === "shopify" ? all.filter((x) => /\/products\//.test(x.u)) : all;
+  const pages = mineOnly.slice(0, isCms(c.kind) ? MAX_PAGES.cms : MAX_PAGES.code);
+  const blocked = await runBlocked(user, "fix");
+  if (blocked) return { error: blocked };
+  if (!rateLimit(`fix:${user.id}`, 4, 600)) return { error: "Please wait a few minutes before starting another fix." };
+  // The live pages may have changed since the last check.
+  const live = await lookAtPages(p, pages.map((x) => x.u));
+  const id = await createRun({
+    userId: user.id, projectId: p.id, kind: "fix", title: `${p.name} · Indexing fix: ${INDEX_PROBLEMS[problem][0]}`,
+    input: { projectId: p.id, connectorId: c.id, instructions: String(fd.get("instructions") ?? "").trim().slice(0, 1000), index: { problem, pages: pages.map((x, i) => ({ ...x, live: live[i] })), sitemap: report.sitemap } },
   });
   redirect(`/app/runs/${encodeURIComponent(id)}`);
 }

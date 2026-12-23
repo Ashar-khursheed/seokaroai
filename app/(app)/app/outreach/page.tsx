@@ -95,14 +95,14 @@ export default async function OutreachPage({ searchParams }: { searchParams: Pro
         <>
           {/* Discovery form — ActionForm wraps a nested grid so status banners span full width cleanly */}
           <Card title="Find new Reddit & Quora opportunities">
-            <ActionForm action={findOutreachOpportunities} className="space-y-3">
+            <ActionForm action={findOutreachOpportunities} className="space-y-3" keepValues>
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <select name="projectId" defaultValue={defaultFormProjectId} className="input">
                   {projects.map((p) => (
                     <option key={p.id} value={p.id}>{p.name} ({p.domain})</option>
                   ))}
                 </select>
-                <input name="topic" required placeholder='Enter niche keyword (e.g. "ai chatbot", "seo audit tool")' className="input lg:col-span-2" />
+                <input name="topic" maxLength={200} aria-label="Keywords" placeholder="ai chatbot, chatbot for website (empty = your tracked keywords)" className="input lg:col-span-2" />
                 <div className="flex gap-2">
                   <select name="platform" defaultValue="all" className="input !w-auto">
                     <option value="all">Both</option>
@@ -114,6 +114,7 @@ export default async function OutreachPage({ searchParams }: { searchParams: Pro
                   </SubmitButton>
                 </div>
               </div>
+              <p className="muted text-[12.5px]">Up to 3 keywords, separated by commas. A search can take up to a minute.</p>
             </ActionForm>
           </Card>
 
